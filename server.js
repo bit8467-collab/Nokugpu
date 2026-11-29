@@ -36,7 +36,13 @@ CREATE INDEX IF NOT EXISTS nkg_rentals_owner ON nkg_rental_settlements (user_id,
 CREATE UNIQUE INDEX IF NOT EXISTS nkg_rentals_provider_ref ON nkg_rental_settlements (order_id, provider_reference) WHERE provider_reference IS NOT NULL;
 CREATE TABLE IF NOT EXISTS nkg_withdrawal_reservations (transaction_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, amount_cents INTEGER NOT NULL, refunded INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS nkg_withdrawal_reservation_user ON nkg_withdrawal_reservations (user_id);
-CREATE TABLE IF NOT EXISTS nkg_wallet_deposit_addresses (network TEXT PRIMARY KEY, address TEXT NOT NULL, updated_at TEXT NOT NULL);`;
+CREATE TABLE IF NOT EXISTS nkg_wallet_deposit_addresses (network TEXT PRIMARY KEY, address TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS nkg_token_wallets (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, balance_tokens INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS nkg_token_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, kind TEXT NOT NULL, amount_tokens INTEGER NOT NULL, reference TEXT, created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS nkg_token_transactions_owner ON nkg_token_transactions (user_id, created_at);
+CREATE TABLE IF NOT EXISTS nkg_daily_checkins (user_id TEXT NOT NULL, account_id TEXT NOT NULL, checkin_date TEXT NOT NULL, tokens INTEGER NOT NULL DEFAULT 1, rewarded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, PRIMARY KEY (user_id, checkin_date));
+CREATE TABLE IF NOT EXISTS nkg_referral_rewards (deposit_id TEXT NOT NULL, user_id TEXT NOT NULL, account_id TEXT NOT NULL, invitee_user_id TEXT NOT NULL, tier INTEGER NOT NULL, token_amount INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (deposit_id, user_id));
+CREATE INDEX IF NOT EXISTS nkg_referral_rewards_owner ON nkg_referral_rewards (user_id, tier);`;
 
 function hex(bytes) { return Array.from(bytes).map(value => value.toString(16).padStart(2, "0")).join(""); }
 function unhex(value) { return new Uint8Array((value.match(/.{2}/g) || []).map(pair => parseInt(pair, 16))); }
@@ -134,6 +140,9 @@ async function authorizedAccount(request, env) {
 
 async function ensurePlatformWallet(env, visitorId, accountId, now = new Date().toISOString()) {
   await env.DB.prepare("INSERT OR IGNORE INTO nkg_platform_wallets (user_id, account_id, energy_cents, earnings_cents, updated_at) VALUES (?, ?, 0, 0, ?)").bind(visitorId, accountId, now).run();
+}
+async function ensureTokenWallet(env, visitorId, accountId, now = new Date().toISOString()) {
+  await env.DB.prepare("INSERT OR IGNORE INTO nkg_token_wallets (user_id, account_id, balance_tokens, updated_at) VALUES (?, ?, 0, ?)").bind(visitorId, accountId, now).run();
 }
 
 async function billActiveServers(env, visitorId, accountId, nowMs = Date.now()) {
@@ -333,6 +342,10 @@ const worker = {
             env.DB.prepare("DELETE FROM nkg_account_servers WHERE account_id = ?").bind(accountId),
             env.DB.prepare("DELETE FROM nkg_test_yield_state WHERE account_id = ?").bind(accountId),
             env.DB.prepare("DELETE FROM nkg_wallet_transactions WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_token_transactions WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_daily_checkins WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_referral_rewards WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_token_wallets WHERE account_id = ?").bind(accountId),
             env.DB.prepare("DELETE FROM nkg_platform_wallets WHERE account_id = ?").bind(accountId),
             env.DB.prepare("DELETE FROM nkg_wallets WHERE account_id = ?").bind(accountId),
             env.DB.prepare("DELETE FROM nkg_auth_sessions WHERE account_id = ?").bind(accountId),
@@ -395,6 +408,9 @@ const worker = {
           env.DB.prepare("UPDATE nkg_platform_wallets SET earnings_cents = earnings_cents + (SELECT ABS(t.amount_cents) FROM nkg_wallet_transactions t JOIN nkg_withdrawal_reservations w ON w.transaction_id = t.id JOIN nkg_admin_reviews r ON r.transaction_id = t.id WHERE t.id = ? AND t.kind = 'withdrawal' AND r.action = 'reject' AND r.applied = 0 AND w.refunded = 0), updated_at = ? WHERE user_id = (SELECT user_id FROM nkg_wallet_transactions WHERE id = ?) AND account_id = (SELECT account_id FROM nkg_wallet_transactions WHERE id = ?) AND EXISTS (SELECT 1 FROM nkg_withdrawal_reservations w JOIN nkg_admin_reviews r ON r.transaction_id = w.transaction_id WHERE w.transaction_id = ? AND w.refunded = 0 AND r.applied = 0 AND r.action = 'reject')").bind(transactionId, now, transactionId, transactionId, transactionId),
           env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, status, sandbox, created_at) SELECT ?, t.user_id, t.account_id, 'withdrawal_refund', ABS(t.amount_cents), 'settled', 0, ? FROM nkg_wallet_transactions t JOIN nkg_withdrawal_reservations w ON w.transaction_id = t.id JOIN nkg_admin_reviews r ON r.transaction_id = t.id WHERE t.id = ? AND w.refunded = 0 AND r.applied = 0 AND r.action = 'reject'").bind(crypto.randomUUID(), now, transactionId),
           env.DB.prepare("UPDATE nkg_withdrawal_reservations SET refunded = 1 WHERE transaction_id = ? AND refunded = 0 AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND applied = 0 AND action = 'reject')").bind(transactionId, transactionId),
+          env.DB.prepare("INSERT OR IGNORE INTO nkg_referral_rewards (deposit_id, user_id, account_id, invitee_user_id, tier, token_amount, created_at) SELECT t.id, direct.inviter_user_id, rewarder.account_id, t.user_id, 1, CAST(t.amount_cents / 50 AS INTEGER), ? FROM nkg_wallet_transactions t JOIN nkg_referrals direct ON direct.invitee_user_id = t.user_id JOIN nkg_auth_accounts rewarder ON rewarder.user_id = direct.inviter_user_id JOIN nkg_admin_reviews review ON review.transaction_id = t.id AND review.action = 'approve' AND review.applied = 0 WHERE t.id = ? AND t.kind = 'deposit' AND t.sandbox = 0 AND t.status = 'approved' AND CAST(t.amount_cents / 50 AS INTEGER) > 0 AND NOT EXISTS (SELECT 1 FROM nkg_wallet_transactions prior WHERE prior.user_id = t.user_id AND prior.kind = 'deposit' AND prior.status = 'approved' AND prior.id <> t.id) UNION ALL SELECT t.id, second.inviter_user_id, rewarder.account_id, t.user_id, 2, CAST(t.amount_cents / 100 AS INTEGER), ? FROM nkg_wallet_transactions t JOIN nkg_referrals direct ON direct.invitee_user_id = t.user_id JOIN nkg_referrals second ON second.invitee_user_id = direct.inviter_user_id JOIN nkg_auth_accounts rewarder ON rewarder.user_id = second.inviter_user_id JOIN nkg_admin_reviews review ON review.transaction_id = t.id AND review.action = 'approve' AND review.applied = 0 WHERE t.id = ? AND t.kind = 'deposit' AND t.sandbox = 0 AND t.status = 'approved' AND CAST(t.amount_cents / 100 AS INTEGER) > 0 AND NOT EXISTS (SELECT 1 FROM nkg_wallet_transactions prior WHERE prior.user_id = t.user_id AND prior.kind = 'deposit' AND prior.status = 'approved' AND prior.id <> t.id)").bind(now, transactionId, now, transactionId),
+          env.DB.prepare("INSERT OR IGNORE INTO nkg_token_transactions (id, user_id, account_id, kind, amount_tokens, reference, created_at) SELECT 'ref:' || deposit_id || ':' || user_id, user_id, account_id, 'referral_commission', token_amount, deposit_id, created_at FROM nkg_referral_rewards WHERE deposit_id = ? AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'approve' AND applied = 0)").bind(transactionId, transactionId),
+          env.DB.prepare("INSERT INTO nkg_token_wallets (user_id, account_id, balance_tokens, updated_at) SELECT user_id, account_id, SUM(token_amount), ? FROM nkg_referral_rewards WHERE deposit_id = ? AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'approve' AND applied = 0) GROUP BY user_id, account_id ON CONFLICT(user_id) DO UPDATE SET balance_tokens = nkg_token_wallets.balance_tokens + excluded.balance_tokens, updated_at = excluded.updated_at").bind(now, transactionId, transactionId),
           env.DB.prepare("UPDATE nkg_admin_reviews SET applied = 1 WHERE transaction_id = ? AND applied = 0").bind(transactionId),
         ]);
         if (!result?.[0]?.meta?.changes) return response({ error: "La richiesta è già stata revisionata." }, 409);
@@ -619,17 +635,64 @@ const worker = {
       return response({ ok: true, profileImage: stored.url });
     }
 
+    if (path === "/api/tokens" && method === "GET") {
+      const now = new Date().toISOString(), today = now.slice(0, 10);
+      await ensureTokenWallet(env, visitorId, account.account_id, now);
+      const [wallet, checkin, transactions] = await Promise.all([
+        env.DB.prepare("SELECT balance_tokens FROM nkg_token_wallets WHERE user_id = ? AND account_id = ?").bind(visitorId, account.account_id).first(),
+        env.DB.prepare("SELECT checkin_date FROM nkg_daily_checkins WHERE user_id = ? AND checkin_date = ?").bind(visitorId, today).first(),
+        env.DB.prepare("SELECT kind, amount_tokens, created_at FROM nkg_token_transactions WHERE user_id = ? AND account_id = ? ORDER BY created_at DESC LIMIT 20").bind(visitorId, account.account_id).all(),
+      ]);
+      return response({ balanceTokens: Number(wallet?.balance_tokens || 0), checkedIn: !!checkin, today, transactions: transactions?.results || [] });
+    }
+
+    if (path === "/api/tokens/check-in" && method === "POST") {
+      const now = new Date().toISOString(), today = now.slice(0, 10), txId = "checkin:" + visitorId + ":" + today;
+      await ensureTokenWallet(env, visitorId, account.account_id, now);
+      const results = await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO nkg_daily_checkins (user_id, account_id, checkin_date, tokens, created_at) VALUES (?, ?, ?, 1, ?)").bind(visitorId, account.account_id, today, now),
+        env.DB.prepare("UPDATE nkg_daily_checkins SET rewarded = 1 WHERE user_id = ? AND checkin_date = ? AND rewarded = 0").bind(visitorId, today),
+        env.DB.prepare("INSERT OR IGNORE INTO nkg_token_transactions (id, user_id, account_id, kind, amount_tokens, reference, created_at) SELECT ?, ?, ?, 'daily_checkin', 1, ?, ? WHERE changes() = 1").bind(txId, visitorId, account.account_id, today, now),
+        env.DB.prepare("UPDATE nkg_token_wallets SET balance_tokens = balance_tokens + 1, updated_at = ? WHERE user_id = ? AND account_id = ? AND changes() = 1").bind(now, visitorId, account.account_id),
+      ]);
+      const wallet = await env.DB.prepare("SELECT balance_tokens FROM nkg_token_wallets WHERE user_id = ? AND account_id = ?").bind(visitorId, account.account_id).first();
+      const claimed = Number(results?.[1]?.meta?.changes || 0) > 0;
+      return response({ ok: true, claimed, balanceTokens: Number(wallet?.balance_tokens || 0), message: claimed ? "Check-in completato: hai ricevuto 1 token NKG." : "Hai già effettuato il check-in di oggi." });
+    }
+
+    if (path === "/api/tokens/convert" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+      const tokens = Number(body.tokens);
+      if (!Number.isSafeInteger(tokens) || tokens < 100) return response({ error: "La conversione minima è di 100 token NKG." }, 400);
+      const now = new Date().toISOString(), txId = crypto.randomUUID();
+      await ensureTokenWallet(env, visitorId, account.account_id, now);
+      await ensurePlatformWallet(env, visitorId, account.account_id, now);
+      const results = await env.DB.batch([
+        env.DB.prepare("UPDATE nkg_token_wallets SET balance_tokens = balance_tokens - ?, updated_at = ? WHERE user_id = ? AND account_id = ? AND balance_tokens >= ?").bind(tokens, now, visitorId, account.account_id, tokens),
+        env.DB.prepare("INSERT INTO nkg_token_transactions (id, user_id, account_id, kind, amount_tokens, reference, created_at) SELECT ?, ?, ?, 'conversion', ?, ?, ? WHERE changes() = 1").bind(txId, visitorId, account.account_id, -tokens, txId, now),
+        env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = energy_cents + ?, updated_at = ? WHERE user_id = ? AND account_id = ? AND EXISTS (SELECT 1 FROM nkg_token_transactions WHERE id = ? AND kind = 'conversion')").bind(tokens, now, visitorId, account.account_id, txId),
+        env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, status, sandbox, created_at) SELECT ?, ?, ?, 'token_conversion', ?, 'settled', 0, ? WHERE EXISTS (SELECT 1 FROM nkg_token_transactions WHERE id = ? AND kind = 'conversion')").bind(crypto.randomUUID(), visitorId, account.account_id, tokens, now, txId),
+      ]);
+      if (!Number(results?.[0]?.meta?.changes || 0)) return response({ error: "Token NKG insufficienti per la conversione." }, 409);
+      const wallet = await env.DB.prepare("SELECT balance_tokens FROM nkg_token_wallets WHERE user_id = ? AND account_id = ?").bind(visitorId, account.account_id).first();
+      return response({ ok: true, tokens, energyCents: tokens, balanceTokens: Number(wallet?.balance_tokens || 0), message: "Token convertiti in saldo energia." });
+    }
+
     if (path === "/api/team" && method === "GET") {
+      await ensureTokenWallet(env, visitorId, account.account_id);
       let invite = await env.DB.prepare("SELECT code FROM nkg_invite_codes WHERE user_id = ?").bind(visitorId).first();
       if (!invite) {
         await env.DB.prepare("INSERT OR IGNORE INTO nkg_invite_codes (user_id, code, created_at) VALUES (?, ?, ?)").bind(visitorId, makeInviteCode(), new Date().toISOString()).run();
         invite = await env.DB.prepare("SELECT code FROM nkg_invite_codes WHERE user_id = ?").bind(visitorId).first();
       }
-      const [level1, level2] = await Promise.all([
+      const [level1, level2, wallet, rewards] = await Promise.all([
         env.DB.prepare("SELECT a.display_name AS displayName, a.created_at AS createdAt FROM nkg_referrals r JOIN nkg_auth_accounts a ON a.user_id = r.invitee_user_id WHERE r.inviter_user_id = ? ORDER BY r.created_at DESC LIMIT 200").bind(visitorId).all(),
         env.DB.prepare("SELECT child.display_name AS displayName, child.created_at AS createdAt FROM nkg_referrals second JOIN nkg_referrals first ON first.invitee_user_id = second.inviter_user_id JOIN nkg_auth_accounts child ON child.user_id = second.invitee_user_id WHERE first.inviter_user_id = ? ORDER BY second.created_at DESC LIMIT 500").bind(visitorId).all(),
+        env.DB.prepare("SELECT balance_tokens FROM nkg_token_wallets WHERE user_id = ? AND account_id = ?").bind(visitorId, account.account_id).first(),
+        env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN tier = 1 THEN token_amount ELSE 0 END), 0) AS direct_tokens, COALESCE(SUM(CASE WHEN tier = 2 THEN token_amount ELSE 0 END), 0) AS second_level_tokens FROM nkg_referral_rewards WHERE user_id = ?").bind(visitorId).first(),
       ]);
-      return response({ inviteCode: invite?.code || "", level1: level1?.results || [], level2: level2?.results || [] });
+      return response({ inviteCode: invite?.code || "", level1: level1?.results || [], level2: level2?.results || [], balanceTokens: Number(wallet?.balance_tokens || 0), directRewardTokens: Number(rewards?.direct_tokens || 0), secondLevelRewardTokens: Number(rewards?.second_level_tokens || 0) });
     }
 
     if (path === "/api/notifications" && method === "GET") {
