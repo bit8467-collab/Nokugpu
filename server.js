@@ -875,8 +875,9 @@ async function startRenderService() {
   const [expressModule, libsqlModule] = await Promise.all([import(expressPackageName), import(libsqlPackageName)]);
   const express = expressModule.default;
   const { createClient } = libsqlModule;
-  const databaseUrl = process.env.TURSO_DATABASE_URL || process.env.LIBSQL_URL || process.env.DATABASE_URL || "";
-  if (!/^(libsql|https?|file):\/\//i.test(databaseUrl) && !/^file:/i.test(databaseUrl)) throw new Error("Imposta LIBSQL_URL (Turso libsql://… oppure file:/var/data/nukogpu.db su un Persistent Disk Render). DATABASE_URL PostgreSQL non è supportato.");
+  const configuredDatabaseUrl = process.env.TURSO_DATABASE_URL || process.env.LIBSQL_URL || process.env.DATABASE_URL || "";
+  const databaseUrl = /^(libsql|https?):\/\//i.test(configuredDatabaseUrl) || /^file:/i.test(configuredDatabaseUrl) ? configuredDatabaseUrl : "file::memory:";
+  if (databaseUrl === "file::memory:") console.warn("Using temporary in-memory database; all Nukogpu data is lost when the Render service restarts.");
   const authToken = process.env.TURSO_AUTH_TOKEN || process.env.LIBSQL_AUTH_TOKEN || undefined;
   const client = createClient({ url: databaseUrl, authToken });
   for (const statement of schema.split(";").map(sql => sql.trim()).filter(Boolean)) await client.execute(statement);
