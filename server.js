@@ -1,0 +1,913 @@
+const CATALOG = [
+  { id: "nkg-start", name: "NKG Start", region: "Singapore, Singapore", vram: "8 GB VRAM", cpu: "8 vCPU", tier: "Entry", priceCents: 2000, group: "entry", dailyRateBps: 30 },
+  { id: "rtx-3060", name: "RTX 3060", region: "Ashburn, Stati Uniti", vram: "12 GB VRAM", cpu: "8 vCPU", tier: "Entry", priceCents: 8000, group: "entry", dailyRateBps: 30 },
+  { id: "rtx-3070", name: "RTX 3070", region: "Tokyo, Giappone", vram: "8 GB VRAM", cpu: "12 vCPU", tier: "Entry", priceCents: 14000, group: "entry", dailyRateBps: 30 },
+  { id: "rtx-3080", name: "RTX 3080", region: "Montréal, Canada", vram: "10 GB VRAM", cpu: "16 vCPU", tier: "Entry", priceCents: 20000, group: "entry", dailyRateBps: 30 },
+  { id: "rtx-3090", name: "RTX 3090", region: "Londra, Regno Unito", vram: "24 GB VRAM", cpu: "16 vCPU", tier: "Pro", priceCents: 30000, group: "pro", dailyRateBps: 94 },
+  { id: "rtx-4090", name: "RTX 4090", region: "Seoul, Corea del Sud", vram: "24 GB VRAM", cpu: "24 vCPU", tier: "Pro", priceCents: 50000, group: "pro", dailyRateBps: 94 },
+  { id: "rtx-a6000", name: "RTX A6000", region: "Francoforte, Germania", vram: "48 GB VRAM", cpu: "24 vCPU", tier: "Pro", priceCents: 75000, group: "pro", dailyRateBps: 94 },
+  { id: "a100-40", name: "NVIDIA A100 40GB", region: "Francoforte, Germania", vram: "40 GB VRAM", cpu: "32 vCPU", tier: "Pro", priceCents: 100000, group: "pro", dailyRateBps: 94 },
+  { id: "a100-80-flex", name: "NVIDIA A100 80GB Flex", region: "Francoforte, Germania", vram: "80 GB VRAM", cpu: "32 vCPU", tier: "Studio", priceCents: 150000, group: "enterprise", dailyRateBps: 120 },
+  { id: "a100-80", name: "NVIDIA A100", region: "Francoforte, Germania", vram: "80 GB VRAM", cpu: "32 vCPU", tier: "Studio", priceCents: 250000, group: "enterprise", dailyRateBps: 120 },
+  { id: "h100-80-nvlink", name: "NVIDIA H100 NVLink", region: "Amsterdam, Paesi Bassi", vram: "80 GB VRAM", cpu: "48 vCPU", tier: "Enterprise", priceCents: 500000, group: "enterprise", dailyRateBps: 120 },
+  { id: "h100-80", name: "NVIDIA H100", region: "Amsterdam, Paesi Bassi", vram: "80 GB VRAM", cpu: "48 vCPU", tier: "Enterprise", priceCents: 1000000, group: "enterprise", dailyRateBps: 120 },
+  { id: "amd-mi210", name: "AMD Instinct MI210", region: "Francoforte, Germania", vram: "64 GB HBM2e", cpu: "32 vCPU", tier: "Pro", priceCents: 45000, group: "pro", dailyRateBps: 94 },
+  { id: "amd-mi250x", name: "AMD Instinct MI250X", region: "Singapore, Singapore", vram: "128 GB HBM2e", cpu: "48 vCPU", tier: "Pro", priceCents: 90000, group: "pro", dailyRateBps: 94 },
+  { id: "amd-mi300x", name: "AMD Instinct MI300X", region: "Amsterdam, Paesi Bassi", vram: "192 GB HBM3", cpu: "64 vCPU", tier: "Enterprise", priceCents: 250000, group: "enterprise", dailyRateBps: 120 },
+  { id: "intel-gaudi2", name: "Intel Gaudi 2", region: "Dubai, Emirati Arabi Uniti", vram: "96 GB HBM2", cpu: "48 vCPU", tier: "Enterprise", priceCents: 180000, group: "enterprise", dailyRateBps: 120 },
+];
+const SESSION_DAYS = 30;
+const PBKDF2_ROUNDS = 100000;
+export const schema = `CREATE TABLE IF NOT EXISTS nkg_auth_accounts (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_public_account_ids (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE, public_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_auth_accounts_owner_unique ON nkg_auth_accounts (user_id);\nCREATE TABLE IF NOT EXISTS nkg_account_settings (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, withdrawal_address TEXT NOT NULL DEFAULT '', withdrawal_network TEXT NOT NULL DEFAULT 'BNB', profile_image TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT 'it', updated_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_account_settings_user ON nkg_account_settings (user_id);\nCREATE TABLE IF NOT EXISTS nkg_auth_sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_auth_sessions_account ON nkg_auth_sessions (account_id, expires_at);\nCREATE TABLE IF NOT EXISTS nkg_admin_users (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_invite_codes (user_id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_referrals (invitee_user_id TEXT PRIMARY KEY, inviter_user_id TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_referrals_inviter ON nkg_referrals (inviter_user_id, created_at);\nCREATE TABLE IF NOT EXISTS nkg_account_servers (user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, account_id, server_id));\nCREATE INDEX IF NOT EXISTS nkg_account_servers_account ON nkg_account_servers (account_id, server_id);\nCREATE TABLE IF NOT EXISTS nkg_wallets (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, balance_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_wallet_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, network TEXT, reference TEXT, destination TEXT, status TEXT NOT NULL, sandbox INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_wallet_tx_owner ON nkg_wallet_transactions (user_id, created_at);\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_wallet_chain_ref ON nkg_wallet_transactions (network, reference) WHERE reference IS NOT NULL;\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_wallet_testcredit_once ON nkg_wallet_transactions (user_id, account_id, kind) WHERE kind = 'test_credit';\nCREATE TABLE IF NOT EXISTS nkg_managed_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, price_cents INTEGER NOT NULL, status TEXT NOT NULL, sandbox INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_managed_orders_owner ON nkg_managed_orders (user_id, created_at);\nDROP INDEX IF EXISTS nkg_managed_orders_one_open;\nCREATE INDEX IF NOT EXISTS nkg_managed_orders_owner_server ON nkg_managed_orders (user_id, account_id, server_id, created_at);\nCREATE TABLE IF NOT EXISTS nkg_test_yield_state (user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, principal_cents INTEGER NOT NULL, daily_rate_bps INTEGER NOT NULL, last_accrual_at TEXT NOT NULL, PRIMARY KEY (user_id, account_id, server_id));\nCREATE INDEX IF NOT EXISTS nkg_yield_account ON nkg_test_yield_state (user_id, account_id);
+CREATE INDEX IF NOT EXISTS nkg_wallet_tx_admin_queue ON nkg_wallet_transactions (kind, created_at);
+CREATE INDEX IF NOT EXISTS nkg_wallet_tx_status ON nkg_wallet_transactions (status, kind);
+CREATE TABLE IF NOT EXISTS nkg_admin_reviews (transaction_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, action TEXT NOT NULL, created_at TEXT NOT NULL, applied INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS nkg_admin_reviews_actor ON nkg_admin_reviews (user_id, created_at);
+CREATE TABLE IF NOT EXISTS nkg_platform_wallets (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, energy_cents INTEGER NOT NULL DEFAULT 0, earnings_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS nkg_server_wallets (order_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, balance_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_server_wallet_transactions (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_server_accruals (order_id TEXT PRIMARY KEY, principal_cents INTEGER NOT NULL, daily_rate_bps INTEGER NOT NULL, cost_remainder INTEGER NOT NULL DEFAULT 0, yield_remainder INTEGER NOT NULL DEFAULT 0);\nCREATE TABLE IF NOT EXISTS nkg_daily_yield_rates (tier TEXT PRIMARY KEY, daily_rate_bps INTEGER NOT NULL, updated_at TEXT NOT NULL);
+INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('entry', 30, CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('pro', 94, CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('enterprise', 120, CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS nkg_server_wallet_tx_order ON nkg_server_wallet_transactions (order_id, created_at);\nCREATE TABLE IF NOT EXISTS nkg_server_runtime (order_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, state TEXT NOT NULL, last_billed_at TEXT NOT NULL, total_seconds INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS nkg_server_runtime_owner ON nkg_server_runtime (user_id, account_id, state);
+CREATE TABLE IF NOT EXISTS nkg_operating_rates (server_id TEXT PRIMARY KEY, hourly_cents INTEGER NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS nkg_rental_settlements (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, order_id TEXT NOT NULL, gross_cents INTEGER NOT NULL, platform_fee_cents INTEGER NOT NULL, owner_earnings_cents INTEGER NOT NULL, hours REAL NOT NULL, provider_reference TEXT, created_at TEXT NOT NULL, admin_id TEXT NOT NULL, applied INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS nkg_rentals_owner ON nkg_rental_settlements (user_id, account_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS nkg_rentals_provider_ref ON nkg_rental_settlements (order_id, provider_reference) WHERE provider_reference IS NOT NULL;
+CREATE TABLE IF NOT EXISTS nkg_withdrawal_reservations (transaction_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, amount_cents INTEGER NOT NULL, refunded INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS nkg_withdrawal_reservation_user ON nkg_withdrawal_reservations (user_id);
+CREATE TABLE IF NOT EXISTS nkg_wallet_deposit_addresses (network TEXT PRIMARY KEY, address TEXT NOT NULL, updated_at TEXT NOT NULL);`;
+
+function hex(bytes) { return Array.from(bytes).map(value => value.toString(16).padStart(2, "0")).join(""); }
+function unhex(value) { return new Uint8Array((value.match(/.{2}/g) || []).map(pair => parseInt(pair, 16))); }
+function randomHex(size) { return hex(crypto.getRandomValues(new Uint8Array(size))); }
+function randomToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+async function digest(text) { return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))); }
+async function passwordDigest(password, saltHex) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: unhex(saltHex), iterations: PBKDF2_ROUNDS, hash: "SHA-256" }, key, 256);
+  return hex(new Uint8Array(bits));
+}
+function sameHash(left, right) {
+  if (typeof left !== "string" || typeof right !== "string" || left.length !== right.length) return false;
+  let result = 0;
+  for (let i = 0; i < left.length; i++) result |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return result === 0;
+}
+function adminEnvironment(env) {
+  const nodeEnv = typeof process !== "undefined" && process.env ? process.env : {};
+  const username = String(env?.ADMIN_USERNAME || nodeEnv.ADMIN_USERNAME || env?.ADMIN_EMAIL || nodeEnv.ADMIN_EMAIL || "").trim();
+  const password = String(env?.ADMIN_PASSWORD || nodeEnv.ADMIN_PASSWORD || "");
+  const secret = String(env?.ADMIN_SESSION_SECRET || nodeEnv.ADMIN_SESSION_SECRET || password);
+  return { username, password, secret };
+}
+function base64Url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function decodeBase64Url(value) {
+  const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - value.length % 4) % 4));
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
+}
+async function signAdminToken(username, secret) {
+  const payload = base64Url(new TextEncoder().encode(JSON.stringify({ sub: username.toLowerCase(), exp: Date.now() + 8 * 60 * 60 * 1000 })));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)));
+  return payload + "." + base64Url(signature);
+}
+async function verifyAdminToken(request, env) {
+  const token = request.headers.get("x-nkg-admin-session");
+  const config = adminEnvironment(env);
+  if (!token || token.length > 2048 || !config.username || !config.password || !config.secret) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  try {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(config.secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify("HMAC", key, decodeBase64Url(parts[1]), new TextEncoder().encode(parts[0]));
+    if (!valid) return null;
+    const payload = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[0])));
+    if (payload.sub !== config.username.toLowerCase() || !Number.isFinite(payload.exp) || payload.exp <= Date.now()) return null;
+    return { account_id: "render-admin", user_id: "render-admin", email: config.username, display_name: "Render Admin", created_at: "" };
+  } catch { return null; }
+}
+function randomPublicAccountId() { const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', bytes = crypto.getRandomValues(new Uint8Array(8)); return Array.from(bytes, byte => alphabet[byte % alphabet.length]).join(''); }
+async function ensurePublicAccountId(env, account) {
+  const find = () => env.DB.prepare("SELECT public_id FROM nkg_public_account_ids WHERE user_id = ? AND account_id = ?").bind(account.user_id, account.account_id).first();
+  let row = await find();
+  if (row?.public_id) return row.public_id;
+  const now = new Date().toISOString();
+  await env.DB.prepare("INSERT OR IGNORE INTO nkg_public_account_ids (user_id, account_id, public_id, created_at) VALUES (?, ?, ?, ?)").bind(account.user_id, account.account_id, randomPublicAccountId(), now).run();
+  row = await find();
+  if (!row?.public_id) {
+    await env.DB.prepare("INSERT OR IGNORE INTO nkg_public_account_ids (user_id, account_id, public_id, created_at) VALUES (?, ?, ?, ?)").bind(account.user_id, account.account_id, randomPublicAccountId(), now).run();
+    row = await find();
+  }
+  if (!row?.public_id) throw new Error("Impossibile assegnare l’ID account.");
+  return row.public_id;
+}
+async function accountView(env, account) { return { id: account.account_id, publicId: await ensurePublicAccountId(env, account), email: account.email, displayName: account.display_name, createdAt: account.created_at }; }
+function makeInviteCode() { return "NKG-" + crypto.randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase(); }
+function response(data, status = 200) { return Response.json(data, { status, headers: { "cache-control": "no-store" } }); }
+async function issueSession(env, accountId, visitorId) {
+  const raw = randomToken();
+  const now = new Date();
+  const expires = new Date(now.getTime() + SESSION_DAYS * 86400000);
+  await env.DB.prepare("INSERT INTO nkg_auth_sessions (token_hash, user_id, account_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
+    .bind(await digest(raw), visitorId, accountId, now.toISOString(), expires.toISOString()).run();
+  return { token: raw, expiresAt: expires.toISOString() };
+}
+async function authorizedAccount(request, env) {
+  const token = request.headers.get("x-nkg-session");
+  if (!token || token.length > 128) return null;
+  const session = await env.DB.prepare("SELECT user_id, account_id FROM nkg_auth_sessions WHERE token_hash = ? AND expires_at > ?")
+    .bind(await digest(token), new Date().toISOString()).first();
+  if (!session) return null;
+  return await env.DB.prepare("SELECT account_id, user_id, email, display_name, created_at FROM nkg_auth_accounts WHERE account_id = ? AND user_id = ?")
+    .bind(session.account_id, session.user_id).first();
+}
+
+async function ensurePlatformWallet(env, visitorId, accountId, now = new Date().toISOString()) {
+  await env.DB.prepare("INSERT OR IGNORE INTO nkg_platform_wallets (user_id, account_id, energy_cents, earnings_cents, updated_at) VALUES (?, ?, 0, 0, ?)").bind(visitorId, accountId, now).run();
+}
+
+async function billActiveServers(env, visitorId, accountId, nowMs = Date.now()) {
+  const yieldRateRows = await env.DB.prepare("SELECT tier, daily_rate_bps FROM nkg_daily_yield_rates").all();
+  const yieldRates = Object.fromEntries((yieldRateRows?.results || []).map(row => [row.tier, Number(row.daily_rate_bps)]));
+  const { results } = await env.DB.prepare("SELECT r.order_id, r.server_id, r.last_billed_at, r.total_seconds, p.hourly_cents, w.balance_cents AS server_balance_cents, o.price_cents, a.principal_cents, a.daily_rate_bps, a.cost_remainder, a.yield_remainder FROM nkg_server_runtime r JOIN nkg_operating_rates p ON p.server_id = r.server_id JOIN nkg_managed_orders o ON o.id = r.order_id LEFT JOIN nkg_server_wallets w ON w.order_id = r.order_id LEFT JOIN nkg_server_accruals a ON a.order_id = r.order_id WHERE r.user_id = ? AND r.account_id = ? AND r.state = 'active' LIMIT 50").bind(visitorId, accountId).all();
+  for (const runtime of results || []) {
+    const product = CATALOG.find(item => item.id === runtime.server_id);
+    if (!product) continue;
+    if (runtime.daily_rate_bps == null) {
+      await env.DB.prepare("INSERT OR IGNORE INTO nkg_server_accruals (order_id, principal_cents, daily_rate_bps, cost_remainder, yield_remainder) VALUES (?, ?, ?, 0, 0)").bind(runtime.order_id, Number(runtime.price_cents || 0), yieldRates[product.group] ?? product.dailyRateBps).run();
+      await env.DB.prepare("UPDATE nkg_server_runtime SET last_billed_at = ? WHERE order_id = ? AND state = 'active' AND last_billed_at = ?").bind(new Date(nowMs).toISOString(), runtime.order_id, runtime.last_billed_at).run();
+      continue;
+    }
+    const lastMs = Date.parse(runtime.last_billed_at);
+    const elapsed = Math.min(30 * 86400, Math.floor((nowMs - lastMs) / 1000));
+    const rate = Number(runtime.hourly_cents), principal = Number(runtime.principal_cents), dailyRateBps = Number(yieldRates[product.group] ?? runtime.daily_rate_bps ?? product.dailyRateBps);
+    if (!Number.isFinite(lastMs) || elapsed <= 0 || !Number.isSafeInteger(rate) || rate <= 0 || !Number.isSafeInteger(principal) || principal < 0 || !Number.isSafeInteger(dailyRateBps) || dailyRateBps < 0) continue;
+    const available = Math.max(0, Number(runtime.server_balance_cents || 0));
+    const costRemainder = Math.max(0, Number(runtime.cost_remainder || 0));
+    const yieldRemainder = Math.max(0, Number(runtime.yield_remainder || 0));
+    const costNumerator = rate * elapsed + costRemainder;
+    const requested = Math.floor(costNumerator / 3600);
+    const paused = available <= requested;
+    let activeSeconds = elapsed, charge = requested, nextCostRemainder = costNumerator % 3600;
+    if (paused) {
+      activeSeconds = available > 0 ? Math.min(elapsed, Math.max(0, Math.ceil((available * 3600 - costRemainder) / rate))) : 0;
+      const finalCostNumerator = rate * activeSeconds + costRemainder;
+      charge = Math.min(available, Math.floor(finalCostNumerator / 3600));
+      nextCostRemainder = 0;
+    }
+    const yieldNumerator = principal * dailyRateBps * activeSeconds + yieldRemainder;
+    const earningsCents = Math.floor(yieldNumerator / 864000000);
+    const nextYieldRemainder = yieldNumerator % 864000000;
+    const newLast = new Date(nowMs).toISOString();
+    const claim = await env.DB.prepare("UPDATE nkg_server_runtime SET last_billed_at = ?, total_seconds = total_seconds + ?, state = ? WHERE order_id = ? AND user_id = ? AND account_id = ? AND state = 'active' AND last_billed_at = ?")
+      .bind(newLast, activeSeconds, paused ? "paused_balance" : "active", runtime.order_id, visitorId, accountId, runtime.last_billed_at).run();
+    if (!claim.meta?.changes) continue;
+    if (charge > 0) {
+      const debit = await env.DB.prepare("UPDATE nkg_server_wallets SET balance_cents = balance_cents - ?, updated_at = ? WHERE order_id = ? AND user_id = ? AND account_id = ? AND balance_cents >= ?")
+        .bind(charge, newLast, runtime.order_id, visitorId, accountId, charge).run();
+      if (!debit.meta?.changes) {
+        await env.DB.prepare("UPDATE nkg_server_runtime SET state = 'paused_balance' WHERE order_id = ? AND user_id = ?").bind(runtime.order_id, visitorId).run();
+        await env.DB.prepare("UPDATE nkg_managed_orders SET status = 'paused' WHERE id = ? AND user_id = ? AND status = 'active'").bind(runtime.order_id, visitorId).run();
+        await env.DB.prepare("UPDATE nkg_server_accruals SET cost_remainder = 0 WHERE order_id = ?").bind(runtime.order_id).run();
+        continue;
+      }
+      await env.DB.prepare("INSERT INTO nkg_server_wallet_transactions (id, order_id, user_id, kind, amount_cents, status, created_at) VALUES (?, ?, ?, 'server_energy_cost', ?, 'settled', ?)")
+        .bind(crypto.randomUUID(), runtime.order_id, visitorId, -charge, newLast).run();
+    }
+    await env.DB.prepare("UPDATE nkg_server_accruals SET cost_remainder = ?, yield_remainder = ? WHERE order_id = ?")
+      .bind(nextCostRemainder, nextYieldRemainder, runtime.order_id).run();
+    if (earningsCents > 0) {
+      const credit = await env.DB.prepare("UPDATE nkg_platform_wallets SET earnings_cents = earnings_cents + ?, updated_at = ? WHERE user_id = ? AND account_id = ?")
+        .bind(earningsCents, newLast, visitorId, accountId).run();
+      if (credit.meta?.changes) await env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'server_yield', ?, ?, 'settled', 0, ?)")
+        .bind(crypto.randomUUID(), visitorId, accountId, earningsCents, runtime.order_id, newLast).run();
+    }
+    if (paused) await env.DB.prepare("UPDATE nkg_managed_orders SET status = 'paused' WHERE id = ? AND user_id = ? AND status = 'active'").bind(runtime.order_id, visitorId).run();
+  }
+}
+
+async function billAllActiveServers(env) {
+  const { results } = await env.DB.prepare("SELECT DISTINCT user_id, account_id FROM nkg_server_runtime WHERE state = 'active' LIMIT 100").all();
+  for (const row of results || []) await billActiveServers(env, row.user_id, row.account_id);
+}
+
+const worker = {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const method = request.method;
+    let visitorId = "";
+    if (!path.startsWith("/api/")) return new Response("Not found", { status: 404 });
+    if (method === "OPTIONS") return new Response(null, { status: 204 });
+
+    if (path.startsWith("/api/admin/")) {
+      if (path === "/api/admin/login" && method === "POST") {
+        const config = adminEnvironment(env);
+        if (!config.username || !config.password) return response({ error: "Configura ADMIN_USERNAME e ADMIN_PASSWORD nelle variabili del servizio." }, 503);
+        let body;
+        try { body = await request.json(); } catch { return response({ error: "Credenziali non valide." }, 401); }
+        const suppliedUsername = String(body.username || "").trim();
+        const suppliedPassword = String(body.password || "");
+        if (suppliedUsername.length > 256 || suppliedPassword.length > 1024) return response({ error: "Credenziali amministrative non valide." }, 401);
+        const usernameHash = await digest(suppliedUsername.toLowerCase());
+        const expectedUsernameHash = await digest(config.username.toLowerCase());
+        const passwordHash = await digest(suppliedPassword);
+        const expectedPasswordHash = await digest(config.password);
+        if (!sameHash(usernameHash, expectedUsernameHash) || !sameHash(passwordHash, expectedPasswordHash)) return response({ error: "Credenziali amministrative non valide." }, 401);
+        return response({ token: await signAdminToken(config.username, config.secret), expiresIn: 28800 });
+      }
+      const hasRenderToken = request.headers.has("x-nkg-admin-session");
+      const configuredAdmin = adminEnvironment(env);
+      let adminAccount = hasRenderToken ? await verifyAdminToken(request, env) : null;
+      const renderAdmin = Boolean(adminAccount);
+      if (hasRenderToken && !adminAccount) return response({ error: "Sessione amministrativa scaduta o non valida." }, 401);
+      if (!adminAccount) {
+        if (configuredAdmin.username && configuredAdmin.password) return response({ error: "Accedi con le credenziali amministrative configurate nel servizio." }, 401);
+        adminAccount = await authorizedAccount(request, env);
+        if (!adminAccount) return response({ error: "Accedi al tuo account NKG." }, 401);
+        const adminRole = await env.DB.prepare("SELECT account_id FROM nkg_admin_users WHERE user_id = ? AND account_id = ?").bind(adminAccount.user_id, adminAccount.account_id).first();
+        if (!adminRole) return response({ error: "Accesso amministrativo non autorizzato." }, 403);
+      }
+      visitorId = adminAccount.user_id;
+      if (path === "/api/admin/me" && method === "GET") return response({ ok: true, user: renderAdmin ? { id: adminAccount.account_id, email: adminAccount.email, displayName: adminAccount.display_name, createdAt: adminAccount.created_at } : await accountView(env, adminAccount) });
+
+      if (path === "/api/admin/summary" && method === "GET") {
+        await billAllActiveServers(env);
+        const [accounts, orders, pendingOrders, activeServers, deposits, withdrawals, yieldTotal, recent] = await Promise.all([
+          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_auth_accounts").first(),
+          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_managed_orders WHERE status IN ('pending_admin','active','paused')").first(),
+          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_managed_orders WHERE status = 'pending_admin'").first(),
+          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_managed_orders WHERE status = 'active'").first(),
+          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_wallet_transactions WHERE kind = 'deposit' AND status = 'pending_verification' AND sandbox = 0").first(),
+          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_wallet_transactions WHERE kind = 'withdrawal' AND status = 'pending_review' AND sandbox = 0").first(),
+          env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS total FROM nkg_wallet_transactions WHERE kind = 'server_yield' AND status = 'settled'").first(),
+          env.DB.prepare("SELECT id, kind, amount_cents, network, reference, destination, status, created_at FROM nkg_wallet_transactions WHERE kind IN ('deposit','withdrawal') AND sandbox = 0 ORDER BY created_at DESC LIMIT 8").all(),
+        ]);
+        return response({ accounts: accounts?.count || 0, orders: orders?.count || 0, pendingOrders: pendingOrders?.count || 0, activeServers: activeServers?.count || 0, pendingDeposits: deposits?.count || 0, pendingWithdrawals: withdrawals?.count || 0, serverEarningsCents: yieldTotal?.total || 0, recent: recent?.results || [] });
+      }
+
+      if (path === "/api/admin/yield-rates" && method === "GET") {
+        const now = new Date().toISOString();
+        await env.DB.batch([
+          env.DB.prepare("INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('entry', 30, ?)").bind(now),
+          env.DB.prepare("INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('pro', 94, ?)").bind(now),
+          env.DB.prepare("INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('enterprise', 120, ?)").bind(now),
+        ]);
+        const { results } = await env.DB.prepare("SELECT tier, daily_rate_bps, updated_at FROM nkg_daily_yield_rates ORDER BY CASE tier WHEN 'entry' THEN 1 WHEN 'pro' THEN 2 ELSE 3 END").all();
+        return response((results || []).map(row => ({ ...row, dailyPercent: Number(row.daily_rate_bps) / 100 })));
+      }
+      if (path === "/api/admin/yield-rates" && method === "POST") {
+        let body;
+        try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+        const rates = body.rates || {};
+        const tiers = ["entry", "pro", "enterprise"];
+        const values = tiers.map(tier => Number(rates[tier]));
+        if (values.some(value => !Number.isFinite(value) || value < 0 || value > 100 || Math.abs(value * 100 - Math.round(value * 100)) > 0.0001)) return response({ error: "Inserisci percentuali da 0 a 100 con massimo due decimali." }, 400);
+        const now = new Date().toISOString();
+        await env.DB.batch(tiers.map((tier, index) => env.DB.prepare("INSERT INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES (?, ?, ?) ON CONFLICT(tier) DO UPDATE SET daily_rate_bps = excluded.daily_rate_bps, updated_at = excluded.updated_at").bind(tier, Math.round(values[index] * 100), now)));
+        return response({ ok: true, rates: tiers.map((tier, index) => ({ tier, dailyPercent: values[index] })) });
+      }
+
+      if (path === "/api/admin/users" && method === "GET") {
+        const q = String(url.searchParams.get("q") || "").trim().slice(0, 80);
+        const term = "%" + q + "%";
+        const { results } = await env.DB.prepare("SELECT a.account_id AS id, a.user_id, a.email, a.display_name, a.created_at, COALESCE(w.energy_cents, 0) AS energy_cents, COALESCE(w.earnings_cents, 0) AS earnings_cents, (SELECT COUNT(*) FROM nkg_managed_orders o WHERE o.account_id = a.account_id AND o.status IN ('pending_admin','active','paused')) AS server_count FROM nkg_auth_accounts a LEFT JOIN nkg_platform_wallets w ON w.account_id = a.account_id WHERE (? = '' OR a.email LIKE ? OR a.display_name LIKE ?) ORDER BY a.created_at DESC LIMIT 250").bind(q, term, term).all();
+        return response(results || []);
+      }
+      const adminUserMatch = path.match(/^\/api\/admin\/users\/([a-f0-9-]{36})$/i);
+      if (adminUserMatch) {
+        const accountId = adminUserMatch[1];
+        const target = await env.DB.prepare("SELECT account_id, user_id, email, display_name, created_at FROM nkg_auth_accounts WHERE account_id = ?").bind(accountId).first();
+        if (!target) return response({ error: "Utente non trovato." }, 404);
+        if (method === "GET") {
+          await ensurePlatformWallet(env, target.user_id, target.account_id);
+          await billActiveServers(env, target.user_id, target.account_id);
+          const [wallet, servers] = await Promise.all([
+            env.DB.prepare("SELECT energy_cents, earnings_cents FROM nkg_platform_wallets WHERE user_id = ? AND account_id = ?").bind(target.user_id, target.account_id).first(),
+            env.DB.prepare("SELECT o.id AS order_id, o.server_id, o.price_cents, o.status, o.created_at, r.state AS runtime_state, r.total_seconds, p.hourly_cents, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.account_id = ? ORDER BY o.created_at DESC LIMIT 100").bind(target.account_id).all(),
+          ]);
+          return response({ user: { id: target.account_id, userId: target.user_id, email: target.email, displayName: target.display_name, createdAt: target.created_at }, wallet: { energyCents: Number(wallet?.energy_cents || 0), earningsCents: Number(wallet?.earnings_cents || 0) }, servers: servers?.results || [] });
+        }
+        if (method === "PATCH") {
+          let body;
+          try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+          const displayName = String(body.displayName || "").trim(), email = String(body.email || "").trim().toLowerCase();
+          const energyCents = Math.round(Number(body.energyUsdt) * 100), earningsCents = Math.round(Number(body.earningsUsdt) * 100);
+          if (displayName.length < 2 || displayName.length > 60) return response({ error: "Il nome deve contenere da 2 a 60 caratteri." }, 400);
+          if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response({ error: "Email non valida." }, 400);
+          if (!Number.isSafeInteger(energyCents) || energyCents < 0 || energyCents > 100000000000 || !Number.isSafeInteger(earningsCents) || earningsCents < 0 || earningsCents > 100000000000) return response({ error: "I saldi devono essere importi USDT validi e non negativi." }, 400);
+          const before = await env.DB.prepare("SELECT energy_cents, earnings_cents FROM nkg_platform_wallets WHERE user_id = ? AND account_id = ?").bind(target.user_id, target.account_id).first();
+          await ensurePlatformWallet(env, target.user_id, target.account_id);
+          const energyDelta = energyCents - Number(before?.energy_cents || 0), earningsDelta = earningsCents - Number(before?.earnings_cents || 0), now = new Date().toISOString();
+          const statements = [
+            env.DB.prepare("UPDATE nkg_auth_accounts SET display_name = ?, email = ? WHERE account_id = ?").bind(displayName, email, accountId),
+            env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = ?, earnings_cents = ?, updated_at = ? WHERE user_id = ? AND account_id = ?").bind(energyCents, earningsCents, now, target.user_id, accountId),
+          ];
+          if (energyDelta) statements.push(env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, network, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'admin_adjustment', ?, 'ADMIN', ?, 'settled', 0, ?)").bind(crypto.randomUUID(), target.user_id, accountId, energyDelta, crypto.randomUUID(), now));
+          if (earningsDelta) statements.push(env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, network, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'admin_adjustment', ?, 'ADMIN', ?, 'settled', 0, ?)").bind(crypto.randomUUID(), target.user_id, accountId, earningsDelta, crypto.randomUUID(), now));
+          try { await env.DB.batch(statements); } catch (error) { if (String(error.message).toLowerCase().includes("unique")) return response({ error: "Email già usata da un altro account." }, 409); throw error; }
+          return response({ ok: true });
+        }
+        if (method === "DELETE") {
+          if (accountId === adminAccount.account_id || await env.DB.prepare("SELECT 1 FROM nkg_admin_users WHERE account_id = ?").bind(accountId).first()) return response({ error: "Non è possibile eliminare un account amministrativo." }, 403);
+          const now = new Date().toISOString();
+          await env.DB.batch([
+            env.DB.prepare("DELETE FROM nkg_withdrawal_reservations WHERE transaction_id IN (SELECT id FROM nkg_wallet_transactions WHERE account_id = ?)").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_admin_reviews WHERE transaction_id IN (SELECT id FROM nkg_wallet_transactions WHERE account_id = ?)").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_rental_settlements WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_server_wallet_transactions WHERE order_id IN (SELECT id FROM nkg_managed_orders WHERE account_id = ?)").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_server_runtime WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_server_accruals WHERE order_id IN (SELECT id FROM nkg_managed_orders WHERE account_id = ?)").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_server_wallets WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_managed_orders WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_account_servers WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_test_yield_state WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_wallet_transactions WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_platform_wallets WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_wallets WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_auth_sessions WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_invite_codes WHERE user_id = ?").bind(target.user_id),
+            env.DB.prepare("DELETE FROM nkg_referrals WHERE invitee_user_id = ? OR inviter_user_id = ?").bind(target.user_id, target.user_id),
+            env.DB.prepare("DELETE FROM nkg_public_account_ids WHERE account_id = ? AND user_id = ?").bind(accountId, target.user_id),
+            env.DB.prepare("DELETE FROM nkg_auth_accounts WHERE account_id = ?").bind(accountId),
+          ]);
+          return response({ ok: true, deletedAt: now });
+        }
+      }
+      const adminServerMatch = path.match(/^\/api\/admin\/servers\/([a-f0-9-]{36})$/i);
+      if (adminServerMatch && method === "PATCH") {
+        let body;
+        try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+        const orderId = adminServerMatch[1], balanceCents = Math.round(Number(body.balanceUsdt) * 100);
+        if (!Number.isSafeInteger(balanceCents) || balanceCents < 0 || balanceCents > 100000000000) return response({ error: "Saldo server non valido." }, 400);
+        const order = await env.DB.prepare("SELECT id, user_id, account_id, status FROM nkg_managed_orders WHERE id = ?").bind(orderId).first();
+        if (!order) return response({ error: "Server non trovato." }, 404);
+        if (order.status === "rejected") return response({ error: "Un ordine rifiutato non ha saldo operativo modificabile." }, 409);
+        await billActiveServers(env, order.user_id, order.account_id);
+        const current = await env.DB.prepare("SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ?").bind(orderId).first();
+        if (!current) return response({ error: "Saldo server non trovato." }, 404);
+        const delta = balanceCents - Number(current.balance_cents || 0), now = new Date().toISOString();
+        const statements = [env.DB.prepare("UPDATE nkg_server_wallets SET balance_cents = ?, updated_at = ? WHERE order_id = ?").bind(balanceCents, now, orderId)];
+        if (delta) statements.push(env.DB.prepare("INSERT INTO nkg_server_wallet_transactions (id, order_id, user_id, kind, amount_cents, status, created_at) VALUES (?, ?, ?, 'admin_adjustment', ?, 'settled', ?)").bind(crypto.randomUUID(), orderId, order.user_id, delta, now));
+        if (balanceCents === 0 && order.status === "active") {
+          statements.push(env.DB.prepare("UPDATE nkg_server_runtime SET state = 'paused_balance', last_billed_at = ? WHERE order_id = ? AND state = 'active'").bind(now, orderId));
+          statements.push(env.DB.prepare("UPDATE nkg_managed_orders SET status = 'paused' WHERE id = ? AND status = 'active'").bind(orderId));
+        }
+        await env.DB.batch(statements);
+        return response({ ok: true, balanceCents });
+      }
+
+      if (path === "/api/admin/requests" && method === "GET") {
+        const kind = url.searchParams.get("kind");
+        if (!["deposit", "withdrawal"].includes(kind)) return response({ error: "Tipo di richiesta non valido." }, 400);
+        const { results } = await env.DB.prepare("SELECT t.id, t.user_id, t.account_id, a.email, a.display_name, t.kind, t.amount_cents, t.network, t.reference, t.destination, t.status, t.created_at FROM nkg_wallet_transactions t LEFT JOIN nkg_auth_accounts a ON a.account_id = t.account_id WHERE t.kind = ? AND t.sandbox = 0 ORDER BY t.created_at DESC LIMIT 100").bind(kind).all();
+        return response(results || []);
+      }
+
+      const reviewMatch = path.match(/^\/api\/admin\/requests\/([a-f0-9-]{36})$/i);
+      if (reviewMatch && method === "PATCH") {
+        let body;
+        try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+        const action = String(body.action || "");
+        if (!["approve", "reject"].includes(action)) return response({ error: "Decisione non valida." }, 400);
+        const transactionId = reviewMatch[1], now = new Date().toISOString();
+        const { results } = await env.DB.prepare("SELECT id, user_id, account_id, kind, status FROM nkg_wallet_transactions WHERE id = ? AND kind IN ('deposit','withdrawal')").bind(transactionId).all();
+        const tx = results?.[0];
+        if (!tx) return response({ error: "Richiesta non trovata." }, 404);
+        const expected = tx.kind === "deposit" ? "pending_verification" : "pending_review";
+        if (tx.status !== expected) return response({ error: "La richiesta è già stata revisionata." }, 409);
+        await ensurePlatformWallet(env, tx.user_id, tx.account_id);
+        const nextStatus = action === "approve" ? "approved" : "rejected";
+        const result = await env.DB.batch([
+          env.DB.prepare("INSERT OR IGNORE INTO nkg_admin_reviews (transaction_id, user_id, action, created_at, applied) SELECT ?, ?, ?, ?, 0 WHERE EXISTS (SELECT 1 FROM nkg_wallet_transactions WHERE id = ? AND status = ?)").bind(transactionId, visitorId, action, now, transactionId, expected),
+          env.DB.prepare("UPDATE nkg_wallet_transactions SET status = ? WHERE id = ? AND status = ?").bind(nextStatus, transactionId, expected),
+          env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = energy_cents + (SELECT ABS(t.amount_cents) FROM nkg_wallet_transactions t JOIN nkg_admin_reviews r ON r.transaction_id = t.id WHERE t.id = ? AND t.kind = 'deposit' AND r.action = 'approve' AND r.applied = 0), updated_at = ? WHERE user_id = (SELECT user_id FROM nkg_wallet_transactions WHERE id = ?) AND account_id = (SELECT account_id FROM nkg_wallet_transactions WHERE id = ?) AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND applied = 0 AND action = 'approve') AND EXISTS (SELECT 1 FROM nkg_wallet_transactions WHERE id = ? AND kind = 'deposit')").bind(transactionId, now, transactionId, transactionId, transactionId, transactionId),
+          env.DB.prepare("UPDATE nkg_platform_wallets SET earnings_cents = earnings_cents + (SELECT ABS(t.amount_cents) FROM nkg_wallet_transactions t JOIN nkg_withdrawal_reservations w ON w.transaction_id = t.id JOIN nkg_admin_reviews r ON r.transaction_id = t.id WHERE t.id = ? AND t.kind = 'withdrawal' AND r.action = 'reject' AND r.applied = 0 AND w.refunded = 0), updated_at = ? WHERE user_id = (SELECT user_id FROM nkg_wallet_transactions WHERE id = ?) AND account_id = (SELECT account_id FROM nkg_wallet_transactions WHERE id = ?) AND EXISTS (SELECT 1 FROM nkg_withdrawal_reservations w JOIN nkg_admin_reviews r ON r.transaction_id = w.transaction_id WHERE w.transaction_id = ? AND w.refunded = 0 AND r.applied = 0 AND r.action = 'reject')").bind(transactionId, now, transactionId, transactionId, transactionId),
+          env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, status, sandbox, created_at) SELECT ?, t.user_id, t.account_id, 'withdrawal_refund', ABS(t.amount_cents), 'settled', 0, ? FROM nkg_wallet_transactions t JOIN nkg_withdrawal_reservations w ON w.transaction_id = t.id JOIN nkg_admin_reviews r ON r.transaction_id = t.id WHERE t.id = ? AND w.refunded = 0 AND r.applied = 0 AND r.action = 'reject'").bind(crypto.randomUUID(), now, transactionId),
+          env.DB.prepare("UPDATE nkg_withdrawal_reservations SET refunded = 1 WHERE transaction_id = ? AND refunded = 0 AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND applied = 0 AND action = 'reject')").bind(transactionId, transactionId),
+          env.DB.prepare("UPDATE nkg_admin_reviews SET applied = 1 WHERE transaction_id = ? AND applied = 0").bind(transactionId),
+        ]);
+        if (!result?.[0]?.meta?.changes) return response({ error: "La richiesta è già stata revisionata." }, 409);
+        return response({ ok: true, status: nextStatus, balanceChanged: (tx.kind === "deposit" && action === "approve") || (tx.kind === "withdrawal" && action === "reject") });
+      }
+      if (path === "/api/admin/deposit-addresses" && method === "GET") {
+        const { results } = await env.DB.prepare("SELECT network, address, updated_at FROM nkg_wallet_deposit_addresses ORDER BY network").all();
+        return response(results || []);
+      }
+      if (path === "/api/admin/deposit-addresses" && method === "POST") {
+        let body;
+        try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+        const network = String(body.network || "").toUpperCase(), address = String(body.address || "").trim();
+        const valid = network === "BNB" ? /^0x[a-f0-9]{40}$/i.test(address) : network === "TRC20" ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address) : false;
+        if (!valid) return response({ error: "Indirizzo non valido per la rete selezionata." }, 400);
+        await env.DB.prepare("INSERT INTO nkg_wallet_deposit_addresses (network, address, updated_at) VALUES (?, ?, ?) ON CONFLICT(network) DO UPDATE SET address = excluded.address, updated_at = excluded.updated_at").bind(network, address, new Date().toISOString()).run();
+        return response({ ok: true, network, address });
+      }
+
+      if (path === "/api/admin/orders" && method === "GET") {
+        const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.user_id, o.account_id, a.email, a.display_name, o.server_id, o.price_cents, o.status, o.created_at, r.state AS runtime_state, r.total_seconds, p.hourly_cents, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_auth_accounts a ON a.account_id = o.account_id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status IN ('pending_admin','active','paused') ORDER BY o.created_at DESC LIMIT 100").all();
+        return response(results || []);
+      }
+
+      if (path === "/api/admin/rates" && method === "GET") {
+        const { results } = await env.DB.prepare("SELECT server_id, hourly_cents, updated_at FROM nkg_operating_rates ORDER BY server_id").all();
+        return response(results || []);
+      }
+
+      if (path === "/api/admin/rates" && method === "POST") {
+        let body;
+        try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+        const serverId = String(body.serverId || "");
+        const hourlyCents = Math.round(Number(body.hourlyUsdt) * 100);
+        if (!CATALOG.some(item => item.id === serverId) || !Number.isSafeInteger(hourlyCents) || hourlyCents < 1 || hourlyCents > 100000000) return response({ error: "Imposta un costo operativo valido in USDT/ora." }, 400);
+        await env.DB.prepare("INSERT INTO nkg_operating_rates (server_id, hourly_cents, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET hourly_cents = excluded.hourly_cents, updated_at = excluded.updated_at").bind(serverId, hourlyCents, new Date().toISOString()).run();
+        return response({ ok: true, serverId, hourlyCents });
+      }
+
+      const orderMatch = path.match(/^\/api\/admin\/orders\/([a-f0-9-]{36})$/i);
+      if (orderMatch && method === "PATCH") {
+        let body;
+        try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+        const action = String(body.action || ""), orderId = orderMatch[1], now = new Date().toISOString();
+        if (!["approve", "reject", "pause", "resume"].includes(action)) return response({ error: "Azione non valida." }, 400);
+        const order = await env.DB.prepare("SELECT id, user_id, account_id, server_id, price_cents, status FROM nkg_managed_orders WHERE id = ?").bind(orderId).first();
+        if (!order) return response({ error: "Ordine non trovato." }, 404);
+        if (action === "approve" || action === "reject") {
+          if (order.status !== "pending_admin") return response({ error: "Ordine già revisionato." }, 409);
+          if (action === "approve") {
+            const rate = await env.DB.prepare("SELECT hourly_cents FROM nkg_operating_rates WHERE server_id = ?").bind(order.server_id).first();
+            const wallet = await env.DB.prepare("SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ? AND user_id = ? AND account_id = ?").bind(orderId, order.user_id, order.account_id).first();
+            if (!rate?.hourly_cents) return response({ error: "Definisci prima il costo operativo USDT/ora per questo server." }, 409);
+            if (Number(wallet?.balance_cents || 0) < Number(rate.hourly_cents)) return response({ error: "Il saldo dedicato a questo server deve coprire almeno un’ora operativa." }, 409);
+            const claimId = "order:" + orderId;
+            const results = await env.DB.batch([
+              env.DB.prepare("INSERT OR IGNORE INTO nkg_admin_reviews (transaction_id, user_id, action, created_at, applied) SELECT ?, ?, 'approve', ?, 0 WHERE EXISTS (SELECT 1 FROM nkg_managed_orders WHERE id = ? AND status = 'pending_admin')").bind(claimId, visitorId, now, orderId),
+              env.DB.prepare("UPDATE nkg_managed_orders SET status = 'active' WHERE id = ? AND status = 'pending_admin'").bind(orderId),
+              env.DB.prepare("INSERT OR IGNORE INTO nkg_server_runtime (order_id, user_id, account_id, server_id, state, last_billed_at, total_seconds) SELECT id, user_id, account_id, server_id, 'active', ?, 0 FROM nkg_managed_orders WHERE id = ? AND status = 'active'").bind(now, orderId),
+              env.DB.prepare("UPDATE nkg_wallet_transactions SET status = 'settled' WHERE reference = ? AND kind = 'server_purchase' AND status = 'pending_admin'").bind(orderId),
+              env.DB.prepare("UPDATE nkg_admin_reviews SET applied = 1 WHERE transaction_id = ? AND applied = 0").bind(claimId),
+            ]);
+            if (!results?.[0]?.meta?.changes) return response({ error: "Ordine già revisionato." }, 409);
+            return response({ ok: true, status: "active", message: "Server attivato. Il costo operativo viene addebitato dal saldo USDT." });
+          }
+          const claimId = "order:" + orderId;
+          const refundId = crypto.randomUUID();
+          const results = await env.DB.batch([
+            env.DB.prepare("INSERT OR IGNORE INTO nkg_admin_reviews (transaction_id, user_id, action, created_at, applied) SELECT ?, ?, 'reject', ?, 0 WHERE EXISTS (SELECT 1 FROM nkg_managed_orders WHERE id = ? AND status = 'pending_admin')").bind(claimId, visitorId, now, orderId),
+            env.DB.prepare("UPDATE nkg_managed_orders SET status = 'rejected' WHERE id = ? AND status = 'pending_admin'").bind(orderId),
+            env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = energy_cents + ? + COALESCE((SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ?), 0), updated_at = ? WHERE user_id = ? AND account_id = ? AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'reject' AND applied = 0)").bind(order.price_cents, orderId, now, order.user_id, order.account_id, claimId),
+            env.DB.prepare("UPDATE nkg_wallet_transactions SET status = 'rejected' WHERE reference = ? AND kind = 'server_purchase'").bind(orderId),
+            env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, status, sandbox, created_at) SELECT ?, ?, ?, 'purchase_refund', ?, 'settled', 0, ? WHERE EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'reject' AND applied = 0)").bind(refundId, order.user_id, order.account_id, order.price_cents, now, claimId),
+            env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) SELECT ?, ?, ?, 'server_energy_refund', balance_cents, ?, 'settled', 0, ? FROM nkg_server_wallets WHERE order_id = ? AND balance_cents > 0 AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'reject' AND applied = 0)").bind(crypto.randomUUID(), order.user_id, order.account_id, orderId, now, orderId, claimId),
+            env.DB.prepare("INSERT INTO nkg_server_wallet_transactions (id, order_id, user_id, kind, amount_cents, status, created_at) SELECT ?, ?, ?, 'server_energy_refund', -balance_cents, 'settled', ? FROM nkg_server_wallets WHERE order_id = ? AND balance_cents > 0 AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'reject' AND applied = 0)").bind(crypto.randomUUID(), orderId, order.user_id, now, orderId, claimId),
+            env.DB.prepare("UPDATE nkg_server_wallets SET balance_cents = 0, updated_at = ? WHERE order_id = ? AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'reject' AND applied = 0)").bind(now, orderId, claimId),
+            env.DB.prepare("UPDATE nkg_admin_reviews SET applied = 1 WHERE transaction_id = ? AND applied = 0").bind(claimId),
+          ]);
+          if (!results?.[0]?.meta?.changes) return response({ error: "Ordine già revisionato." }, 409);
+          return response({ ok: true, status: "rejected", refunded: true });
+        }
+        if (action === "pause") {
+          if (order.status !== "active") return response({ error: "Puoi mettere in pausa solo un server attivo." }, 409);
+          await billActiveServers(env, order.user_id, order.account_id);
+          await env.DB.batch([
+            env.DB.prepare("UPDATE nkg_server_runtime SET state = 'paused', last_billed_at = ? WHERE order_id = ? AND state = 'active'").bind(now, orderId),
+            env.DB.prepare("UPDATE nkg_managed_orders SET status = 'paused' WHERE id = ? AND status = 'active'").bind(orderId),
+          ]);
+          return response({ ok: true, status: "paused" });
+        }
+        if (order.status !== "paused") return response({ error: "Puoi riavviare solo un server in pausa." }, 409);
+        const [rate, wallet] = await Promise.all([
+          env.DB.prepare("SELECT hourly_cents FROM nkg_operating_rates WHERE server_id = ?").bind(order.server_id).first(),
+          env.DB.prepare("SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ? AND user_id = ? AND account_id = ?").bind(orderId, order.user_id, order.account_id).first(),
+        ]);
+        if (!rate?.hourly_cents || Number(wallet?.balance_cents || 0) < Number(rate.hourly_cents)) return response({ error: "Imposta il costo orario e ricarica il saldo dedicato almeno di un’ora." }, 409);
+        await env.DB.batch([
+          env.DB.prepare("UPDATE nkg_server_runtime SET state = 'active', last_billed_at = ? WHERE order_id = ? AND state = 'paused'").bind(now, orderId),
+          env.DB.prepare("UPDATE nkg_managed_orders SET status = 'active' WHERE id = ? AND status = 'paused'").bind(orderId),
+        ]);
+        return response({ ok: true, status: "active" });
+      }
+
+      if (path === "/api/admin/rentals" && method === "POST") return response({ error: "I guadagni vengono accreditati automaticamente durante il funzionamento del server." }, 410);
+
+      return response({ error: "Endpoint amministrativo non trovato." }, 404);
+    }
+
+    if (path === "/api/auth/register" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+      const displayName = String(body.displayName || "").trim();
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      const inviteCode = String(body.inviteCode || "").trim().toUpperCase();
+      let inviter = null;
+      if (inviteCode) {
+        inviter = await env.DB.prepare("SELECT user_id FROM nkg_invite_codes WHERE code = ?").bind(inviteCode).first();
+        if (!inviter) return response({ error: "Il codice invito non è valido." }, 400);
+      }
+      if (displayName.length < 2 || displayName.length > 60) return response({ error: "Il nome deve contenere da 2 a 60 caratteri." }, 400);
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response({ error: "Inserisci un indirizzo email valido." }, 400);
+      if (password.length < 10 || password.length > 128) return response({ error: "La password deve contenere da 10 a 128 caratteri." }, 400);
+      if (await env.DB.prepare("SELECT account_id FROM nkg_auth_accounts WHERE email = ?").bind(email).first()) return response({ error: "Esiste già un account NKG con questa email." }, 409);
+      const accountId = crypto.randomUUID();
+      const userId = accountId;
+      const salt = randomHex(16);
+      const passwordHash = await passwordDigest(password, salt);
+      const now = new Date().toISOString();
+      try {
+        await env.DB.prepare("INSERT INTO nkg_auth_accounts (account_id, user_id, email, display_name, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+          .bind(accountId, userId, email, displayName, salt, passwordHash, now).run();
+      } catch (error) {
+        return response({ error: "Non è stato possibile creare l’account. Controlla l’email e riprova." }, 409);
+      }
+      const ownInviteCode = makeInviteCode();
+      await env.DB.prepare("INSERT INTO nkg_invite_codes (user_id, code, created_at) VALUES (?, ?, ?)").bind(userId, ownInviteCode, now).run();
+      if (inviter) await env.DB.prepare("INSERT INTO nkg_referrals (invitee_user_id, inviter_user_id, created_at) VALUES (?, ?, ?)").bind(userId, inviter.user_id, now).run();
+      const session = await issueSession(env, accountId, userId);
+      const userView = await accountView(env, { account_id: accountId, user_id: userId, email, display_name: displayName, created_at: now });
+      return response({ ...session, user: userView }, 201);
+    }
+
+    if (path === "/api/auth/login" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      if (email.length > 254 || password.length > 128) return response({ error: "Email o password non corrette." }, 401);
+      const account = await env.DB.prepare("SELECT account_id, user_id, email, display_name, password_salt, password_hash, created_at FROM nkg_auth_accounts WHERE email = ?")
+        .bind(email).first();
+      if (!account || !sameHash(await passwordDigest(password, account.password_salt), account.password_hash)) return response({ error: "Email o password non corrette." }, 401);
+      const session = await issueSession(env, account.account_id, account.user_id);
+      return response({ ...session, user: await accountView(env, account) });
+    }
+
+    if (path === "/api/auth/logout" && method === "POST") {
+      const token = request.headers.get("x-nkg-session");
+      if (token) await env.DB.prepare("DELETE FROM nkg_auth_sessions WHERE token_hash = ?").bind(await digest(token)).run();
+      return response({ ok: true });
+    }
+
+    const account = await authorizedAccount(request, env);
+    if (!account) return response({ error: "Sessione NKG scaduta. Accedi di nuovo." }, 401);
+    visitorId = account.user_id;
+    if (path === "/api/admin/me" && method === "GET") {
+      const role = await env.DB.prepare("SELECT account_id FROM nkg_admin_users WHERE user_id = ? AND account_id = ?").bind(account.user_id, account.account_id).first();
+      if (!role) return response({ error: "Accesso amministrativo non autorizzato." }, 403);
+      return response({ ok: true, user: await accountView(env, account) });
+    }
+
+    if (path === "/api/me" && method === "GET") return response(await accountView(env, account));
+
+    if (path === "/api/settings" && method === "GET") {
+      const now = new Date().toISOString();
+      await env.DB.prepare("INSERT OR IGNORE INTO nkg_account_settings (account_id, user_id, updated_at) VALUES (?, ?, ?)").bind(account.account_id, account.user_id, now).run();
+      const settings = await env.DB.prepare("SELECT withdrawal_address, withdrawal_network, profile_image, language FROM nkg_account_settings WHERE account_id = ? AND user_id = ?").bind(account.account_id, account.user_id).first();
+      return response({ displayName: account.display_name, withdrawalAddress: settings?.withdrawal_address || "", withdrawalNetwork: settings?.withdrawal_network || "BNB", profileImage: settings?.profile_image || "", language: settings?.language || "it" });
+    }
+
+    if (path === "/api/settings" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+      const displayName = String(body.displayName || "").trim();
+      const withdrawalAddress = String(body.withdrawalAddress || "").trim();
+      const withdrawalNetwork = String(body.withdrawalNetwork || "BNB").toUpperCase();
+      const language = String(body.language || "it");
+      if (displayName.length < 2 || displayName.length > 60) return response({ error: "Il nome deve contenere da 2 a 60 caratteri." }, 400);
+      if (withdrawalAddress.length > 160) return response({ error: "L’indirizzo wallet è troppo lungo." }, 400);
+      if (!['BNB', 'TRC20'].includes(withdrawalNetwork)) return response({ error: "Seleziona una rete valida." }, 400);
+      if (!['it', 'en', 'es', 'fr', 'de', 'pt', 'zh', 'ja', 'ar'].includes(language)) return response({ error: "Lingua non supportata." }, 400);
+      const now = new Date().toISOString();
+      await env.DB.prepare("UPDATE nkg_auth_accounts SET display_name = ? WHERE account_id = ? AND user_id = ?").bind(displayName, account.account_id, account.user_id).run();
+      await env.DB.prepare("INSERT INTO nkg_account_settings (account_id, user_id, withdrawal_address, withdrawal_network, language, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET withdrawal_address = excluded.withdrawal_address, withdrawal_network = excluded.withdrawal_network, language = excluded.language, updated_at = excluded.updated_at").bind(account.account_id, account.user_id, withdrawalAddress, withdrawalNetwork, language, now).run();
+      return response({ ok: true, displayName, withdrawalAddress, withdrawalNetwork, language });
+    }
+
+    if (path === "/api/settings/password" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+      const currentPassword = String(body.currentPassword || ""), newPassword = String(body.newPassword || "");
+      if (newPassword.length < 10 || newPassword.length > 128) return response({ error: "La nuova password deve contenere da 10 a 128 caratteri." }, 400);
+      const stored = await env.DB.prepare("SELECT password_salt, password_hash FROM nkg_auth_accounts WHERE account_id = ? AND user_id = ?").bind(account.account_id, account.user_id).first();
+      if (!stored || !sameHash(await passwordDigest(currentPassword, stored.password_salt), stored.password_hash)) return response({ error: "La password attuale non è corretta." }, 403);
+      const salt = randomHex(16), passwordHash = await passwordDigest(newPassword, salt);
+      await env.DB.prepare("UPDATE nkg_auth_accounts SET password_salt = ?, password_hash = ? WHERE account_id = ? AND user_id = ?").bind(salt, passwordHash, account.account_id, account.user_id).run();
+      return response({ ok: true });
+    }
+
+    if (path === "/api/settings/avatar" && method === "POST") {
+      const contentType = (request.headers.get("content-type") || "").toLowerCase();
+      const ext = contentType === "image/jpeg" ? "jpg" : contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "";
+      if (!ext) return response({ error: "Carica un’immagine JPG, PNG o WebP." }, 400);
+      const bytes = await request.arrayBuffer();
+      if (!bytes.byteLength || bytes.byteLength > 2 * 1024 * 1024) return response({ error: "L’immagine deve essere inferiore a 2 MB." }, 413);
+      const signature = new Uint8Array(bytes);
+      const validImage = ext === "jpg" ? signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff : ext === "png" ? signature[0] === 0x89 && signature[1] === 0x50 && signature[2] === 0x4e && signature[3] === 0x47 : String.fromCharCode(...signature.slice(0, 4)) === "RIFF" && String.fromCharCode(...signature.slice(8, 12)) === "WEBP";
+      if (!validImage) return response({ error: "Il file selezionato non è un’immagine valida." }, 400);
+      const stored = await env.BLOB.put("nkg-profile/" + account.account_id + "/" + crypto.randomUUID() + "." + ext, bytes, { contentType });
+      const now = new Date().toISOString();
+      await env.DB.prepare("INSERT INTO nkg_account_settings (account_id, user_id, profile_image, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET profile_image = excluded.profile_image, updated_at = excluded.updated_at").bind(account.account_id, account.user_id, stored.url, now).run();
+      return response({ ok: true, profileImage: stored.url });
+    }
+
+    if (path === "/api/team" && method === "GET") {
+      let invite = await env.DB.prepare("SELECT code FROM nkg_invite_codes WHERE user_id = ?").bind(visitorId).first();
+      if (!invite) {
+        await env.DB.prepare("INSERT OR IGNORE INTO nkg_invite_codes (user_id, code, created_at) VALUES (?, ?, ?)").bind(visitorId, makeInviteCode(), new Date().toISOString()).run();
+        invite = await env.DB.prepare("SELECT code FROM nkg_invite_codes WHERE user_id = ?").bind(visitorId).first();
+      }
+      const [level1, level2] = await Promise.all([
+        env.DB.prepare("SELECT a.display_name AS displayName, a.created_at AS createdAt FROM nkg_referrals r JOIN nkg_auth_accounts a ON a.user_id = r.invitee_user_id WHERE r.inviter_user_id = ? ORDER BY r.created_at DESC LIMIT 200").bind(visitorId).all(),
+        env.DB.prepare("SELECT child.display_name AS displayName, child.created_at AS createdAt FROM nkg_referrals second JOIN nkg_referrals first ON first.invitee_user_id = second.inviter_user_id JOIN nkg_auth_accounts child ON child.user_id = second.invitee_user_id WHERE first.inviter_user_id = ? ORDER BY second.created_at DESC LIMIT 500").bind(visitorId).all(),
+      ]);
+      return response({ inviteCode: invite?.code || "", level1: level1?.results || [], level2: level2?.results || [] });
+    }
+
+    if (path === "/api/notifications" && method === "GET") {
+      const [txRows, orderRows] = await Promise.all([
+        env.DB.prepare("SELECT t.id, t.kind, t.amount_cents, t.network, t.status, COALESCE(r.created_at, t.created_at) AS created_at FROM nkg_wallet_transactions t LEFT JOIN nkg_admin_reviews r ON r.transaction_id = t.id WHERE t.user_id = ? AND t.account_id = ? AND t.sandbox = 0 AND t.kind IN ('deposit','withdrawal','admin_adjustment','purchase_refund','withdrawal_refund','server_energy_refund') ORDER BY COALESCE(r.created_at, t.created_at) DESC LIMIT 60").bind(visitorId, account.account_id).all(),
+        env.DB.prepare("SELECT o.id, o.server_id, o.status, COALESCE(ar.created_at, o.created_at) AS created_at, r.state AS runtime_state FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_admin_reviews ar ON ar.transaction_id = 'order:' || o.id WHERE o.user_id = ? AND o.account_id = ? AND o.sandbox = 0 ORDER BY COALESCE(ar.created_at, o.created_at) DESC LIMIT 50").bind(visitorId, account.account_id).all(),
+      ]);
+      const notifications = [];
+      for (const tx of txRows?.results || []) {
+        const amount = (Math.abs(Number(tx.amount_cents || 0)) / 100).toFixed(2) + ' USDT';
+        let title = '', message = '', level = 'info';
+        if (tx.kind === 'deposit') {
+          if (tx.status === 'pending_verification') { title = 'Ricarica in verifica'; message = 'La richiesta di ' + amount + ' è stata ricevuta e attende la verifica.'; level = 'pending'; }
+          else if (tx.status === 'approved' || tx.status === 'settled') { title = 'Ricarica approvata'; message = 'La ricarica di ' + amount + ' è stata accreditata.'; level = 'success'; }
+          else if (tx.status === 'rejected') { title = 'Ricarica rifiutata'; message = 'La richiesta di ricarica di ' + amount + ' non è stata approvata.'; level = 'error'; }
+        } else if (tx.kind === 'withdrawal') {
+          if (tx.status === 'pending_review') { title = 'Prelievo in verifica'; message = 'La richiesta di prelievo di ' + amount + ' è in attesa di revisione.'; level = 'pending'; }
+          else if (tx.status === 'approved' || tx.status === 'settled') { title = 'Prelievo approvato'; message = 'La richiesta di prelievo di ' + amount + ' è stata approvata.'; level = 'success'; }
+          else if (tx.status === 'rejected') { title = 'Prelievo rifiutato'; message = 'La richiesta di prelievo di ' + amount + ' non è stata approvata.'; level = 'error'; }
+        } else if (tx.kind === 'admin_adjustment') { title = 'Saldo aggiornato'; message = 'L’amministrazione ha aggiornato il saldo di ' + amount + '.'; level = 'info'; }
+        else if (tx.kind === 'purchase_refund') { title = 'Rimborso ordine server'; message = 'Sono stati restituiti ' + amount + ' per un ordine rifiutato.'; level = 'info'; }
+        else if (tx.kind === 'withdrawal_refund') { title = 'Importo restituito'; message = 'Il prelievo rifiutato è stato riaccreditato: ' + amount + '.'; level = 'info'; }
+        else if (tx.kind === 'server_energy_refund') { title = 'Saldo server rimborsato'; message = 'Sono stati restituiti ' + amount + ' al wallet energia.'; level = 'info'; }
+        if (title) notifications.push({ id: 'tx:' + tx.id + ':' + tx.status, source: 'wallet', title, message, level, createdAt: tx.created_at });
+      }
+      for (const order of orderRows?.results || []) {
+        const name = CATALOG.find(item => item.id === order.server_id)?.name || order.server_id;
+        let title = '', message = '', level = 'info';
+        if (order.status === 'pending_admin') { title = 'Ordine server ricevuto'; message = 'La richiesta per ' + name + ' è in attesa di attivazione.'; level = 'pending'; }
+        else if (order.status === 'active') { title = 'Server attivato'; message = name + ' è attivo e disponibile nel tuo spazio.'; level = 'success'; }
+        else if (order.status === 'rejected') { title = 'Ordine server rifiutato'; message = 'La richiesta per ' + name + ' non è stata approvata. Il rimborso è stato registrato.'; level = 'error'; }
+        else if (order.status === 'paused') { title = order.runtime_state === 'paused_balance' ? 'Server in pausa: saldo insufficiente' : 'Server in pausa'; message = order.runtime_state === 'paused_balance' ? 'Ricarica il saldo operativo per riprendere il servizio di ' + name + '.' : name + ' è temporaneamente in pausa.'; level = 'warning'; }
+        if (title) notifications.push({ id: 'order:' + order.id + ':' + order.status + ':' + order.runtime_state, source: 'order', title, message, level, createdAt: order.created_at });
+      }
+      notifications.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      return response({ notifications: notifications.slice(0, 80) });
+    }
+
+    if (path === "/api/wallet" && method === "GET") {
+      const now = new Date().toISOString();
+      await ensurePlatformWallet(env, visitorId, account.account_id, now);
+      await billActiveServers(env, visitorId, account.account_id);
+      const [wallet, transactions, addresses] = await Promise.all([
+        env.DB.prepare("SELECT energy_cents, earnings_cents FROM nkg_platform_wallets WHERE user_id = ? AND account_id = ?").bind(visitorId, account.account_id).first(),
+        env.DB.prepare("SELECT id, kind, amount_cents, network, status, created_at FROM nkg_wallet_transactions WHERE user_id = ? AND account_id = ? AND sandbox = 0 ORDER BY created_at DESC LIMIT 30").bind(visitorId, account.account_id).all(),
+        env.DB.prepare("SELECT network, address FROM nkg_wallet_deposit_addresses").all(),
+      ]);
+      const depositAddresses = Object.fromEntries((addresses?.results || []).map(row => [row.network, row.address]));
+      return response({ balanceCents: wallet?.energy_cents || 0, earningsCents: wallet?.earnings_cents || 0, currency: "USDT", transactions: transactions?.results || [], depositAddresses });
+    }
+
+    if (path === "/api/wallet/deposits" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+      const amountCents = Math.round(Number(body.amount) * 100);
+      const network = String(body.network || "").toUpperCase();
+      const reference = String(body.txHash || "").trim();
+      if (!Number.isSafeInteger(amountCents) || amountCents < 2000 || amountCents > 100000000) return response({ error: "Il deposito minimo è 20 USDT; il massimo è 1.000.000 USDT." }, 400);
+      if (!["BNB", "TRC20"].includes(network)) return response({ error: "Seleziona BNB Chain o TRC20." }, 400);
+      const configuredAddress = await env.DB.prepare("SELECT address FROM nkg_wallet_deposit_addresses WHERE network = ?").bind(network).first();
+      if (!configuredAddress?.address) return response({ error: "Ricarica USDT non ancora configurata su questa rete. Contatta l’amministrazione." }, 503);
+      if (!/^(0x)?[0-9a-f]{64}$/i.test(reference)) return response({ error: "Inserisci un hash di transazione valido (64 caratteri esadecimali)." }, 400);
+      const duplicate = await env.DB.prepare("SELECT id FROM nkg_wallet_transactions WHERE network = ? AND reference = ? LIMIT 1").bind(network, reference).first();
+      if (duplicate) return response({ error: "Questa transazione è già stata inviata per la verifica." }, 409);
+      const txId = crypto.randomUUID(), now = new Date().toISOString();
+      await ensurePlatformWallet(env, visitorId, account.account_id, now);
+      await env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, network, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'deposit', ?, ?, ?, 'pending_verification', 0, ?)").bind(txId, visitorId, account.account_id, amountCents, network, reference, now).run();
+      return response({ ok: true, status: "pending_verification", credited: false, message: "Richiesta registrata. Il saldo non cambia finché un amministratore non verifica la transazione." }, 202);
+    }
+
+    if (path === "/api/wallet/recharge-from-earnings" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+      const amountCents = Math.round(Number(body.amount) * 100);
+      if (!Number.isSafeInteger(amountCents) || amountCents < 100 || amountCents > 100000000) return response({ error: "Inserisci un importo valido in USDT." }, 400);
+      const now = new Date().toISOString();
+      await ensurePlatformWallet(env, visitorId, account.account_id, now);
+      const transfer = await env.DB.prepare("UPDATE nkg_platform_wallets SET earnings_cents = earnings_cents - ?, energy_cents = energy_cents + ?, updated_at = ? WHERE user_id = ? AND account_id = ? AND earnings_cents >= ?").bind(amountCents, amountCents, now, visitorId, account.account_id, amountCents).run();
+      if (!transfer.meta?.changes) return response({ error: "Guadagni disponibili insufficienti." }, 409);
+      try {
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, status, sandbox, created_at) VALUES (?, ?, ?, 'earnings_recharge', ?, 'settled', 0, ?)").bind(crypto.randomUUID(), visitorId, account.account_id, -amountCents, now),
+          env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, status, sandbox, created_at) VALUES (?, ?, ?, 'energy_recharge', ?, 'settled', 0, ?)").bind(crypto.randomUUID(), visitorId, account.account_id, amountCents, now),
+        ]);
+      } catch (error) {
+        await env.DB.prepare("UPDATE nkg_platform_wallets SET earnings_cents = earnings_cents + ?, energy_cents = energy_cents - ?, updated_at = ? WHERE user_id = ? AND account_id = ?").bind(amountCents, amountCents, now, visitorId, account.account_id).run();
+        return response({ error: "Trasferimento non registrato; i saldi sono stati ripristinati." }, 500);
+      }
+      return response({ ok: true, amountCents, message: "USDT trasferiti dai guadagni al wallet energia." });
+    }
+
+    if (path === "/api/wallet/withdrawals" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+      const amountCents = Math.round(Number(body.amount) * 100);
+      const network = String(body.network || "").toUpperCase();
+      const destination = String(body.address || "").trim();
+      const validAddress = network === "BNB" ? /^0x[a-f0-9]{40}$/i.test(destination) : network === "TRC20" ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(destination) : false;
+      if (!Number.isSafeInteger(amountCents) || amountCents < 100 || amountCents > 100000000) return response({ error: "Il prelievo deve essere compreso tra 1 e 1.000.000 USDT." }, 400);
+      if (!validAddress) return response({ error: "Indirizzo wallet non valido per la rete selezionata." }, 400);
+      const now = new Date().toISOString(), txId = crypto.randomUUID();
+      await ensurePlatformWallet(env, visitorId, account.account_id, now);
+      const result = await env.DB.batch([
+        env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, network, destination, status, sandbox, created_at) SELECT ?, ?, ?, 'withdrawal', ?, ?, ?, 'pending_review', 0, ? WHERE EXISTS (SELECT 1 FROM nkg_platform_wallets WHERE user_id = ? AND account_id = ? AND earnings_cents >= ?)").bind(txId, visitorId, account.account_id, -amountCents, network, destination, now, visitorId, account.account_id, amountCents),
+        env.DB.prepare("UPDATE nkg_platform_wallets SET earnings_cents = earnings_cents - ?, updated_at = ? WHERE user_id = ? AND account_id = ? AND earnings_cents >= ? AND EXISTS (SELECT 1 FROM nkg_wallet_transactions WHERE id = ?)").bind(amountCents, now, visitorId, account.account_id, amountCents, txId),
+        env.DB.prepare("INSERT INTO nkg_withdrawal_reservations (transaction_id, user_id, amount_cents, refunded) SELECT ?, ?, ?, 0 WHERE EXISTS (SELECT 1 FROM nkg_wallet_transactions WHERE id = ?)").bind(txId, visitorId, amountCents, txId),
+      ]);
+      if (!result?.[0]?.meta?.changes) return response({ error: "Guadagni USDT disponibili insufficienti." }, 409);
+      return response({ ok: true, status: "pending_review", message: "Richiesta di prelievo registrata; l’amministrazione invierà gli USDT dopo la verifica." }, 202);
+    }
+
+    if (path === "/api/purchases" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+      const node = CATALOG.find(item => item.id === body.serverId);
+      if (!node) return response({ error: "Server non trovato nel catalogo." }, 404);
+      const now = new Date().toISOString(), orderId = crypto.randomUUID();
+      await ensurePlatformWallet(env, visitorId, account.account_id, now);
+      const result = await env.DB.batch([
+        env.DB.prepare("INSERT INTO nkg_managed_orders (id, user_id, account_id, server_id, price_cents, status, sandbox, created_at) SELECT ?, ?, ?, ?, ?, 'pending_admin', 0, ? WHERE EXISTS (SELECT 1 FROM nkg_platform_wallets WHERE user_id = ? AND account_id = ? AND energy_cents >= ?)").bind(orderId, visitorId, account.account_id, node.id, node.priceCents, now, visitorId, account.account_id, node.priceCents),
+        env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = energy_cents - ?, updated_at = ? WHERE user_id = ? AND account_id = ? AND energy_cents >= ? AND EXISTS (SELECT 1 FROM nkg_managed_orders WHERE id = ?)").bind(node.priceCents, now, visitorId, account.account_id, node.priceCents, orderId),
+        env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) SELECT ?, ?, ?, 'server_purchase', ?, ?, 'pending_admin', 0, ? WHERE EXISTS (SELECT 1 FROM nkg_managed_orders WHERE id = ?)").bind(crypto.randomUUID(), visitorId, account.account_id, -node.priceCents, orderId, now, orderId),
+        env.DB.prepare("INSERT OR IGNORE INTO nkg_server_wallets (order_id, user_id, account_id, balance_cents, updated_at) SELECT id, user_id, account_id, 0, ? FROM nkg_managed_orders WHERE id = ?").bind(now, orderId),
+        env.DB.prepare("INSERT OR IGNORE INTO nkg_server_accruals (order_id, principal_cents, daily_rate_bps, cost_remainder, yield_remainder) SELECT id, price_cents, COALESCE((SELECT daily_rate_bps FROM nkg_daily_yield_rates WHERE tier = ?), ?), 0, 0 FROM nkg_managed_orders WHERE id = ?").bind(node.group, node.dailyRateBps, orderId),
+      ]);
+      if (!result?.[0]?.meta?.changes) return response({ error: "Saldo operativo USDT insufficiente. Ricarica il wallet e attendi la verifica." }, 409);
+      return response({ ok: true, status: "pending_admin", message: "Ordine registrato. L’amministrazione verificherà il pagamento e l’attivazione." }, 201);
+    }
+
+    if (path === "/api/servers" && method === "GET") {
+      const [saved, yieldRows] = await Promise.all([
+        env.DB.prepare("SELECT server_id, MAX(created_at) AS created_at FROM nkg_managed_orders WHERE account_id = ? AND sandbox = 0 AND status != 'rejected' GROUP BY server_id ORDER BY created_at DESC LIMIT 50").bind(account.account_id).all(),
+        env.DB.prepare("SELECT tier, daily_rate_bps FROM nkg_daily_yield_rates").all(),
+      ]);
+      const owned = new Map((saved.results || []).map(row => [row.server_id, row.created_at]));
+      const yields = Object.fromEntries((yieldRows?.results || []).map(row => [row.tier, Number(row.daily_rate_bps)]));
+      return response(CATALOG.map(node => ({ ...node, dailyRateBps: yields[node.group] ?? node.dailyRateBps, saved: owned.has(node.id), savedAt: owned.get(node.id) || null })));
+    }
+
+    if (path === "/api/servers/mine" && method === "GET") {
+      await billActiveServers(env, visitorId, account.account_id);
+      const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.server_id, o.created_at, o.price_cents, o.status, r.state, r.total_seconds, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.user_id = ? AND o.account_id = ? AND o.sandbox = 0 AND o.status != 'rejected' ORDER BY o.created_at DESC LIMIT 50")
+        .bind(visitorId, account.account_id).all();
+      return response((results || []).map(row => {
+        const node = CATALOG.find(item => item.id === row.server_id);
+        return node ? { ...node, place: node.region, memory: node.vram, savedAt: row.created_at, orderId: row.order_id, priceCents: row.price_cents, status: row.status, runtimeState: row.state || row.status, activeSeconds: row.total_seconds || 0, serverBalanceCents: Number(row.server_balance_cents || 0) } : null;
+      }).filter(Boolean));
+    }
+
+    const rechargeMatch = path.match(/^\/api\/servers\/([a-f0-9-]{36})\/recharge$/i);
+    if (rechargeMatch && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+      const amountCents = Math.round(Number(body.amount) * 100), orderId = rechargeMatch[1], now = new Date().toISOString();
+      if (!Number.isSafeInteger(amountCents) || amountCents < 100 || amountCents > 100000000) return response({ error: "Inserisci un importo valido in USDT." }, 400);
+      const order = await env.DB.prepare("SELECT id, status FROM nkg_managed_orders WHERE id = ? AND user_id = ? AND account_id = ? AND status IN ('pending_admin','active','paused')").bind(orderId, visitorId, account.account_id).first();
+      if (!order) return response({ error: "Server non trovato o non ricaricabile." }, 404);
+      await env.DB.prepare("INSERT OR IGNORE INTO nkg_server_wallets (order_id, user_id, account_id, balance_cents, updated_at) VALUES (?, ?, ?, 0, ?)").bind(orderId, visitorId, account.account_id, now).run();
+      await ensurePlatformWallet(env, visitorId, account.account_id, now);
+      const debit = await env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = energy_cents - ?, updated_at = ? WHERE user_id = ? AND account_id = ? AND energy_cents >= ?").bind(amountCents, now, visitorId, account.account_id, amountCents).run();
+      if (!debit.meta?.changes) return response({ error: "Saldo del wallet energia insufficiente." }, 409);
+      const credit = await env.DB.prepare("UPDATE nkg_server_wallets SET balance_cents = balance_cents + ?, updated_at = ? WHERE order_id = ? AND user_id = ? AND account_id = ?").bind(amountCents, now, orderId, visitorId, account.account_id).run();
+      if (!credit.meta?.changes) {
+        await env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = energy_cents + ?, updated_at = ? WHERE user_id = ? AND account_id = ?").bind(amountCents, now, visitorId, account.account_id).run();
+        return response({ error: "Saldo server non aggiornato; il wallet energia è stato ripristinato." }, 409);
+      }
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'server_energy_recharge', ?, ?, 'settled', 0, ?)").bind(crypto.randomUUID(), visitorId, account.account_id, -amountCents, orderId, now),
+        env.DB.prepare("INSERT INTO nkg_server_wallet_transactions (id, order_id, user_id, kind, amount_cents, status, created_at) VALUES (?, ?, ?, 'server_energy_recharge', ?, 'settled', ?)").bind(crypto.randomUUID(), orderId, visitorId, amountCents, now),
+      ]);
+      const [balance, runtime, rate] = await Promise.all([
+        env.DB.prepare("SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ?").bind(orderId).first(),
+        env.DB.prepare("SELECT state FROM nkg_server_runtime WHERE order_id = ?").bind(orderId).first(),
+        env.DB.prepare("SELECT hourly_cents FROM nkg_operating_rates WHERE server_id = (SELECT server_id FROM nkg_managed_orders WHERE id = ?)").bind(orderId).first(),
+      ]);
+      if (order.status === "paused" && runtime?.state === "paused_balance" && Number(balance?.balance_cents || 0) >= Number(rate?.hourly_cents || 0) && Number(rate?.hourly_cents || 0) > 0) {
+        await env.DB.batch([
+          env.DB.prepare("UPDATE nkg_server_runtime SET state = 'active', last_billed_at = ? WHERE order_id = ? AND state = 'paused_balance'").bind(now, orderId),
+          env.DB.prepare("UPDATE nkg_managed_orders SET status = 'active' WHERE id = ? AND status = 'paused'").bind(orderId),
+        ]);
+      }
+      return response({ ok: true, serverBalanceCents: Number(balance?.balance_cents || 0), energyBalanceCents: Math.max(0, Number((await env.DB.prepare("SELECT energy_cents FROM nkg_platform_wallets WHERE user_id = ? AND account_id = ?").bind(visitorId, account.account_id).first())?.energy_cents || 0)) });
+    }
+
+    const statsMatch = path.match(/^\/api\/servers\/([a-f0-9-]{36})\/stats$/i);
+    if (statsMatch && method === "GET") {
+      await billActiveServers(env, visitorId, account.account_id);
+      const orderId = statsMatch[1];
+      const order = await env.DB.prepare("SELECT o.id, o.server_id, o.status, o.price_cents, r.state, r.last_billed_at, r.total_seconds, p.hourly_cents, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.id = ? AND o.user_id = ? AND o.account_id = ? AND o.sandbox = 0").bind(orderId, visitorId, account.account_id).first();
+      if (!order) return response({ error: "Server non trovato." }, 404);
+      const product = CATALOG.find(item => item.id === order.server_id);
+      const [wallet, costs, yields, configuredYield] = await Promise.all([
+        env.DB.prepare("SELECT energy_cents, earnings_cents FROM nkg_platform_wallets WHERE user_id = ? AND account_id = ?").bind(visitorId, account.account_id).first(),
+        env.DB.prepare("SELECT COALESCE(SUM(ABS(amount_cents)),0) AS total FROM nkg_server_wallet_transactions WHERE user_id = ? AND order_id = ? AND kind = 'server_energy_cost'").bind(visitorId, orderId).first(),
+        env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS total FROM nkg_wallet_transactions WHERE user_id = ? AND account_id = ? AND kind = 'server_yield' AND reference = ?").bind(visitorId, account.account_id, orderId).first(),
+        env.DB.prepare("SELECT daily_rate_bps FROM nkg_daily_yield_rates WHERE tier = ?").bind(product?.group || "entry").first(),
+      ]);
+      const nowMs = Date.now(), lastMs = Date.parse(order.last_billed_at || ""), elapsed = order.state === "active" && Number.isFinite(lastMs) ? Math.max(0, Math.floor((nowMs-lastMs)/1000)) : 0;
+      const rate = Number(order.hourly_cents || 0), dailyRateBps = Number(configuredYield?.daily_rate_bps ?? product?.dailyRateBps ?? 0);
+      return response({ orderId, state: order.state === 'paused_balance' ? 'paused' : (order.state || order.status), observedAt: new Date(nowMs).toISOString(), activeSeconds: Number(order.total_seconds || 0)+elapsed, hourlyRateCents: rate, energyBalanceCents: Number(wallet?.energy_cents || 0), earningsBalanceCents: Number(wallet?.earnings_cents || 0), serverBalanceCents: Number(order.server_balance_cents || 0), energyCostCents: Number(costs?.total || 0)+Math.floor(rate*elapsed/3600), dailyRateBps, dailyEarningsUsdt: Number(order.price_cents || 0)*dailyRateBps/1000000, yieldEarningsCents: Number(yields?.total || 0), telemetryAvailable: false });
+    }
+
+    if (path === "/api/servers" && method === "POST") return response({ error: "Per acquistare usa l’endpoint /api/purchases; il catalogo non consente salvataggi gratuiti." }, 405);
+
+    const match = path.match(/^\/api\/servers\/([a-z0-9-]+)$/);
+    if (match && method === "DELETE") {
+      const serverId = match[1];
+      await env.DB.prepare("DELETE FROM nkg_account_servers WHERE account_id = ? AND server_id = ?")
+        .bind(account.account_id, serverId).run();
+      return response({ ok: true });
+    }
+    return response({ error: "Endpoint non trovato." }, 404);
+  },
+};
+export default worker;
+
+function libsqlRows(result) {
+  return (result.rows || []).map(row => Object.fromEntries((result.columns || []).map((column, index) => [column, row[index]])));
+}
+function libsqlMeta(result) {
+  return { changes: Number(result.rowsAffected || 0), last_row_id: Number(result.lastInsertRowid || 0), duration: 0 };
+}
+function renderDatabase(client) {
+  class Prepared {
+    constructor(sql) { this.sql = sql; this.params = []; }
+    bind(...params) { this.params = params; return this; }
+    async execute() { return client.execute({ sql: this.sql, args: this.params }); }
+    async run() { const result = await this.execute(); return { success: true, meta: libsqlMeta(result) }; }
+    async all() { const result = await this.execute(); return { success: true, results: libsqlRows(result), meta: libsqlMeta(result) }; }
+    async first(column) { const result = await this.execute(); const row = libsqlRows(result)[0] || null; return column && row ? row[column] : row; }
+  }
+  return {
+    prepare(sql) { return new Prepared(sql); },
+    async batch(statements) {
+      const results = await client.batch(statements.map(statement => ({ sql: statement.sql, args: statement.params || [] })), "write");
+      return results.map(result => ({ success: true, meta: libsqlMeta(result) }));
+    },
+  };
+}
+async function startRenderService() {
+  const expressPackageName = "express";
+  const libsqlPackageName = "@libsql/client";
+  const [expressModule, libsqlModule] = await Promise.all([import(expressPackageName), import(libsqlPackageName)]);
+  const express = expressModule.default;
+  const { createClient } = libsqlModule;
+  const databaseUrl = process.env.TURSO_DATABASE_URL || process.env.LIBSQL_URL || process.env.DATABASE_URL || "";
+  if (!/^(libsql|https?|file):\/\//i.test(databaseUrl) && !/^file:/i.test(databaseUrl)) throw new Error("Imposta LIBSQL_URL (Turso libsql://… oppure file:/var/data/nukogpu.db su un Persistent Disk Render). DATABASE_URL PostgreSQL non è supportato.");
+  const authToken = process.env.TURSO_AUTH_TOKEN || process.env.LIBSQL_AUTH_TOKEN || undefined;
+  const client = createClient({ url: databaseUrl, authToken });
+  for (const statement of schema.split(";").map(sql => sql.trim()).filter(Boolean)) await client.execute(statement);
+  const env = { DB: renderDatabase(client) };
+  const app = express();
+  app.set("trust proxy", 1);
+  app.disable("x-powered-by");
+  app.get("/healthz", (_request, response) => response.status(200).json({ ok: true }));
+  app.use("/api", express.raw({ type: () => true, limit: "2mb" }));
+  app.use("/api", async (request, response) => {
+    try {
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(request.headers)) if (value !== undefined && !["host", "connection", "content-length", "transfer-encoding"].includes(name.toLowerCase())) headers.set(name, Array.isArray(value) ? value.join(", ") : String(value));
+      const method = request.method.toUpperCase();
+      const init = { method, headers };
+      if (method !== "GET" && method !== "HEAD" && request.body?.length) init.body = new Uint8Array(request.body);
+      const origin = request.protocol + "://" + request.get("host");
+      const webRequest = new Request(new URL(request.originalUrl, origin), init);
+      const result = await worker.fetch(webRequest, env);
+      response.status(result.status);
+      result.headers.forEach((value, name) => { if (name.toLowerCase() !== "set-cookie") response.setHeader(name, value); });
+      response.end(Buffer.from(await result.arrayBuffer()));
+    } catch (error) {
+      console.error("Render API error:", error);
+      response.status(500).json({ error: "Errore interno del server." });
+    }
+  });
+  const pathModule = await import("node:path");
+  app.use(express.static(process.cwd(), { index: "index.html", dotfiles: "ignore", fallthrough: true }));
+  app.get("*", (_request, response) => response.sendFile(pathModule.resolve(process.cwd(), "index.html")));
+  const port = Number(process.env.PORT || 10000);
+  app.listen(port, "0.0.0.0", () => console.log("Nukogpu Render service listening on " + port));
+}
+if (typeof process !== "undefined" && process.versions?.node) startRenderService().catch(error => { console.error("Render startup failed:", error); process.exitCode = 1; });
