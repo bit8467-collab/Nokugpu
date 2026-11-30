@@ -24,7 +24,7 @@ CREATE INDEX IF NOT EXISTS nkg_wallet_tx_status ON nkg_wallet_transactions (stat
 CREATE TABLE IF NOT EXISTS nkg_admin_reviews (transaction_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, action TEXT NOT NULL, created_at TEXT NOT NULL, applied INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS nkg_admin_reviews_actor ON nkg_admin_reviews (user_id, created_at);
 CREATE TABLE IF NOT EXISTS nkg_platform_wallets (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, energy_cents INTEGER NOT NULL DEFAULT 0, earnings_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS nkg_server_wallets (order_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, balance_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_server_wallet_transactions (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_server_accruals (order_id TEXT PRIMARY KEY, principal_cents INTEGER NOT NULL, daily_rate_bps INTEGER NOT NULL, cost_remainder INTEGER NOT NULL DEFAULT 0, yield_remainder INTEGER NOT NULL DEFAULT 0);\nCREATE TABLE IF NOT EXISTS nkg_daily_yield_rates (tier TEXT PRIMARY KEY, daily_rate_bps INTEGER NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS nkg_server_wallets (order_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, balance_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_rental_terms (order_id TEXT PRIMARY KEY, mode TEXT NOT NULL, monthly_cents INTEGER NOT NULL DEFAULT 0, next_due_at TEXT);\nCREATE TABLE IF NOT EXISTS nkg_server_wallet_transactions (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_server_accruals (order_id TEXT PRIMARY KEY, principal_cents INTEGER NOT NULL, daily_rate_bps INTEGER NOT NULL, cost_remainder INTEGER NOT NULL DEFAULT 0, yield_remainder INTEGER NOT NULL DEFAULT 0);\nCREATE TABLE IF NOT EXISTS nkg_daily_yield_rates (tier TEXT PRIMARY KEY, daily_rate_bps INTEGER NOT NULL, updated_at TEXT NOT NULL);
 INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('entry', 30, CURRENT_TIMESTAMP);
 INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('pro', 94, CURRENT_TIMESTAMP);
 INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('enterprise', 120, CURRENT_TIMESTAMP);
@@ -233,6 +233,24 @@ async function billActiveServers(env, visitorId, accountId, nowMs = Date.now()) 
         .bind(crypto.randomUUID(), visitorId, accountId, earningsCents, runtime.order_id, newLast).run();
     }
     if (paused) await env.DB.prepare("UPDATE nkg_managed_orders SET status = 'paused' WHERE id = ? AND user_id = ? AND status = 'active'").bind(runtime.order_id, visitorId).run();
+  }
+}
+
+async function renewRentalOrders(env, visitorId, accountId, nowMs = Date.now()) {
+  const now = new Date(nowMs).toISOString();
+  const { results } = await env.DB.prepare("SELECT t.order_id, t.monthly_cents, t.next_due_at FROM nkg_rental_terms t JOIN nkg_managed_orders o ON o.id = t.order_id WHERE o.user_id = ? AND o.account_id = ? AND o.status = 'active' AND t.mode = 'monthly' AND t.next_due_at IS NOT NULL AND t.next_due_at <= ? LIMIT 50").bind(visitorId, accountId, now).all();
+  for (const term of results || []) {
+    const nextDue = new Date(nowMs + 30 * 86400000).toISOString();
+    const claim = await env.DB.prepare("UPDATE nkg_rental_terms SET next_due_at = ? WHERE order_id = ? AND mode = 'monthly' AND next_due_at = ?").bind(nextDue, term.order_id, term.next_due_at).run();
+    if (!claim.meta?.changes) continue;
+    const debit = await env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = energy_cents - ?, updated_at = ? WHERE user_id = ? AND account_id = ? AND energy_cents >= ?").bind(term.monthly_cents, now, visitorId, accountId, term.monthly_cents).run();
+    if (!debit.meta?.changes) {
+      await env.DB.prepare("UPDATE nkg_rental_terms SET next_due_at = ? WHERE order_id = ? AND next_due_at = ?").bind(term.next_due_at, term.order_id, nextDue).run();
+      await env.DB.prepare("UPDATE nkg_managed_orders SET status = 'paused' WHERE id = ? AND status = 'active'").bind(term.order_id).run();
+      await env.DB.prepare("UPDATE nkg_server_runtime SET state = 'paused_balance' WHERE order_id = ? AND user_id = ? AND account_id = ?").bind(term.order_id, visitorId, accountId).run();
+      continue;
+    }
+    await env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'server_rental_payment', ?, ?, 'settled', 0, ?)").bind(crypto.randomUUID(), visitorId, accountId, -term.monthly_cents, term.order_id, now).run();
   }
 }
 
@@ -513,7 +531,7 @@ const worker = {
         try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
         const action = String(body.action || ""), orderId = orderMatch[1], now = new Date().toISOString();
         if (!["approve", "reject", "pause", "resume"].includes(action)) return response({ error: "Azione non valida." }, 400);
-        const order = await env.DB.prepare("SELECT id, user_id, account_id, server_id, price_cents, status FROM nkg_managed_orders WHERE id = ?").bind(orderId).first();
+        const order = await env.DB.prepare("SELECT o.id, o.user_id, o.account_id, o.server_id, o.price_cents, o.status, CASE WHEN rt.mode = 'monthly' THEN rt.monthly_cents ELSE o.price_cents END AS paid_cents, CASE WHEN rt.mode = 'monthly' THEN 0 ELSE ROUND(o.price_cents * 0.05) END AS included_energy_cents, rt.mode AS purchase_mode FROM nkg_managed_orders o LEFT JOIN nkg_rental_terms rt ON rt.order_id = o.id WHERE o.id = ?").bind(orderId).first();
         if (!order) return response({ error: "Ordine non trovato." }, 404);
         if (action === "approve" || action === "reject") {
           if (order.status !== "pending_admin") return response({ error: "Ordine già revisionato." }, 409);
@@ -526,6 +544,7 @@ const worker = {
             const results = await env.DB.batch([
               env.DB.prepare("INSERT OR IGNORE INTO nkg_admin_reviews (transaction_id, user_id, action, created_at, applied) SELECT ?, ?, 'approve', ?, 0 WHERE EXISTS (SELECT 1 FROM nkg_managed_orders WHERE id = ? AND status = 'pending_admin')").bind(claimId, visitorId, now, orderId),
               env.DB.prepare("UPDATE nkg_managed_orders SET status = 'active' WHERE id = ? AND status = 'pending_admin'").bind(orderId),
+              env.DB.prepare("UPDATE nkg_rental_terms SET next_due_at = ? WHERE order_id = ? AND mode = 'monthly' AND next_due_at IS NULL").bind(new Date(Date.now() + 30 * 86400000).toISOString(), orderId),
               env.DB.prepare("INSERT OR IGNORE INTO nkg_server_runtime (order_id, user_id, account_id, server_id, state, last_billed_at, total_seconds) SELECT id, user_id, account_id, server_id, 'active', ?, 0 FROM nkg_managed_orders WHERE id = ? AND status = 'active'").bind(now, orderId),
               env.DB.prepare("UPDATE nkg_wallet_transactions SET status = 'settled' WHERE reference = ? AND kind = 'server_purchase' AND status = 'pending_admin'").bind(orderId),
               env.DB.prepare("UPDATE nkg_admin_reviews SET applied = 1 WHERE transaction_id = ? AND applied = 0").bind(claimId),
@@ -538,9 +557,9 @@ const worker = {
           const results = await env.DB.batch([
             env.DB.prepare("INSERT OR IGNORE INTO nkg_admin_reviews (transaction_id, user_id, action, created_at, applied) SELECT ?, ?, 'reject', ?, 0 WHERE EXISTS (SELECT 1 FROM nkg_managed_orders WHERE id = ? AND status = 'pending_admin')").bind(claimId, visitorId, now, orderId),
             env.DB.prepare("UPDATE nkg_managed_orders SET status = 'rejected' WHERE id = ? AND status = 'pending_admin'").bind(orderId),
-            env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = energy_cents + ? + COALESCE((SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ?), 0), updated_at = ? WHERE user_id = ? AND account_id = ? AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'reject' AND applied = 0)").bind(order.price_cents, orderId, now, order.user_id, order.account_id, claimId),
+            env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = energy_cents + ? + COALESCE((SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ?), 0), updated_at = ? WHERE user_id = ? AND account_id = ? AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'reject' AND applied = 0)").bind(order.paid_cents - order.included_energy_cents, orderId, now, order.user_id, order.account_id, claimId),
             env.DB.prepare("UPDATE nkg_wallet_transactions SET status = 'rejected' WHERE reference = ? AND kind = 'server_purchase'").bind(orderId),
-            env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, status, sandbox, created_at) SELECT ?, ?, ?, 'purchase_refund', ?, 'settled', 0, ? WHERE EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'reject' AND applied = 0)").bind(refundId, order.user_id, order.account_id, order.price_cents, now, claimId),
+            env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, status, sandbox, created_at) SELECT ?, ?, ?, 'purchase_refund', ?, 'settled', 0, ? WHERE EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'reject' AND applied = 0)").bind(refundId, order.user_id, order.account_id, order.paid_cents - order.included_energy_cents, now, claimId),
             env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) SELECT ?, ?, ?, 'server_energy_refund', balance_cents, ?, 'settled', 0, ? FROM nkg_server_wallets WHERE order_id = ? AND balance_cents > 0 AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'reject' AND applied = 0)").bind(crypto.randomUUID(), order.user_id, order.account_id, orderId, now, orderId, claimId),
             env.DB.prepare("INSERT INTO nkg_server_wallet_transactions (id, order_id, user_id, kind, amount_cents, status, created_at) SELECT ?, ?, ?, 'server_energy_refund', -balance_cents, 'settled', ? FROM nkg_server_wallets WHERE order_id = ? AND balance_cents > 0 AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'reject' AND applied = 0)").bind(crypto.randomUUID(), orderId, order.user_id, now, orderId, claimId),
             env.DB.prepare("UPDATE nkg_server_wallets SET balance_cents = 0, updated_at = ? WHERE order_id = ? AND EXISTS (SELECT 1 FROM nkg_admin_reviews WHERE transaction_id = ? AND action = 'reject' AND applied = 0)").bind(now, orderId, claimId),
@@ -882,17 +901,23 @@ const worker = {
       try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
       const node = CATALOG.find(item => item.id === body.serverId);
       if (!node) return response({ error: "Server non trovato nel catalogo." }, 404);
+      const mode = body.mode === "monthly" ? "monthly" : body.mode === "permanent" || body.mode == null ? "permanent" : null;
+      if (!mode) return response({ error: "Modalità di acquisto non valida." }, 400);
+      const monthlyCents = Math.round(node.priceCents * 0.05), chargeCents = mode === "monthly" ? monthlyCents : node.priceCents;
+      const energyCreditCents = mode === "permanent" ? Math.round(node.priceCents * 0.05) : 0;
       const now = new Date().toISOString(), orderId = crypto.randomUUID();
       await ensurePlatformWallet(env, visitorId, account.account_id, now);
       const result = await env.DB.batch([
-        env.DB.prepare("INSERT INTO nkg_managed_orders (id, user_id, account_id, server_id, price_cents, status, sandbox, created_at) SELECT ?, ?, ?, ?, ?, 'pending_admin', 0, ? WHERE EXISTS (SELECT 1 FROM nkg_platform_wallets WHERE user_id = ? AND account_id = ? AND energy_cents >= ?)").bind(orderId, visitorId, account.account_id, node.id, node.priceCents, now, visitorId, account.account_id, node.priceCents),
-        env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = energy_cents - ?, updated_at = ? WHERE user_id = ? AND account_id = ? AND energy_cents >= ? AND EXISTS (SELECT 1 FROM nkg_managed_orders WHERE id = ?)").bind(node.priceCents, now, visitorId, account.account_id, node.priceCents, orderId),
-        env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) SELECT ?, ?, ?, 'server_purchase', ?, ?, 'pending_admin', 0, ? WHERE EXISTS (SELECT 1 FROM nkg_managed_orders WHERE id = ?)").bind(crypto.randomUUID(), visitorId, account.account_id, -node.priceCents, orderId, now, orderId),
-        env.DB.prepare("INSERT OR IGNORE INTO nkg_server_wallets (order_id, user_id, account_id, balance_cents, updated_at) SELECT id, user_id, account_id, 0, ? FROM nkg_managed_orders WHERE id = ?").bind(now, orderId),
+        env.DB.prepare("INSERT INTO nkg_managed_orders (id, user_id, account_id, server_id, price_cents, status, sandbox, created_at) SELECT ?, ?, ?, ?, ?, 'pending_admin', 0, ? WHERE EXISTS (SELECT 1 FROM nkg_platform_wallets WHERE user_id = ? AND account_id = ? AND energy_cents >= ?)").bind(orderId, visitorId, account.account_id, node.id, node.priceCents, now, visitorId, account.account_id, chargeCents),
+        env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = energy_cents - ?, updated_at = ? WHERE user_id = ? AND account_id = ? AND energy_cents >= ? AND EXISTS (SELECT 1 FROM nkg_managed_orders WHERE id = ?)").bind(chargeCents, now, visitorId, account.account_id, chargeCents, orderId),
+        env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) SELECT ?, ?, ?, 'server_purchase', ?, ?, 'pending_admin', 0, ? WHERE EXISTS (SELECT 1 FROM nkg_managed_orders WHERE id = ?)").bind(crypto.randomUUID(), visitorId, account.account_id, -chargeCents, orderId, now, orderId),
+        env.DB.prepare("INSERT OR IGNORE INTO nkg_server_wallets (order_id, user_id, account_id, balance_cents, updated_at) SELECT id, user_id, account_id, ?, ? FROM nkg_managed_orders WHERE id = ?").bind(energyCreditCents, now, orderId),
+        env.DB.prepare("INSERT OR IGNORE INTO nkg_server_wallet_transactions (id, order_id, user_id, kind, amount_cents, status, created_at) SELECT ?, id, user_id, 'server_energy_recharge', ?, 'settled', ? FROM nkg_managed_orders WHERE id = ? AND ? > 0").bind(crypto.randomUUID(), energyCreditCents, now, orderId, energyCreditCents),
         env.DB.prepare("INSERT OR IGNORE INTO nkg_server_accruals (order_id, principal_cents, daily_rate_bps, cost_remainder, yield_remainder) SELECT id, price_cents, COALESCE((SELECT daily_rate_bps FROM nkg_daily_yield_rates WHERE tier = ?), ?), 0, 0 FROM nkg_managed_orders WHERE id = ?").bind(node.group, node.dailyRateBps, orderId),
+        env.DB.prepare("INSERT INTO nkg_rental_terms (order_id, mode, monthly_cents, next_due_at) SELECT id, ?, ?, NULL FROM nkg_managed_orders WHERE id = ?").bind(mode, monthlyCents, orderId),
       ]);
       if (!result?.[0]?.meta?.changes) return response({ error: "Saldo operativo USDT insufficiente. Ricarica il wallet e attendi la verifica." }, 409);
-      return response({ ok: true, status: "pending_admin", message: "Ordine registrato. L’amministrazione verificherà il pagamento e l’attivazione." }, 201);
+      return response({ ok: true, status: "pending_admin", mode, message: mode === "monthly" ? "Noleggio mensile registrato: il primo mese è stato addebitato." : "Acquisto permanente registrato con ricarica energia inclusa. L’amministrazione verificherà l’ordine." }, 201);
     }
 
     if (path === "/api/servers" && method === "GET") {
@@ -906,12 +931,13 @@ const worker = {
     }
 
     if (path === "/api/servers/mine" && method === "GET") {
+      await renewRentalOrders(env, visitorId, account.account_id);
       await billActiveServers(env, visitorId, account.account_id);
-      const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.server_id, o.created_at, o.price_cents, o.status, r.state, r.total_seconds, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.user_id = ? AND o.account_id = ? AND o.sandbox = 0 AND o.status != 'rejected' ORDER BY o.created_at DESC LIMIT 50")
+      const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.server_id, o.created_at, o.price_cents, o.status, r.state, r.total_seconds, w.balance_cents AS server_balance_cents, rt.mode AS purchase_mode FROM nkg_managed_orders o LEFT JOIN nkg_rental_terms rt ON rt.order_id = o.id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.user_id = ? AND o.account_id = ? AND o.sandbox = 0 AND o.status != 'rejected' ORDER BY o.created_at DESC LIMIT 50")
         .bind(visitorId, account.account_id).all();
       return response((results || []).map(row => {
         const node = CATALOG.find(item => item.id === row.server_id);
-        return node ? { ...node, place: node.region, memory: node.vram, savedAt: row.created_at, orderId: row.order_id, priceCents: row.price_cents, status: row.status, runtimeState: row.state || row.status, activeSeconds: row.total_seconds || 0, serverBalanceCents: Number(row.server_balance_cents || 0) } : null;
+        return node ? { ...node, place: node.region, memory: node.vram, savedAt: row.created_at, orderId: row.order_id, priceCents: row.price_cents, status: row.status, purchaseMode: row.purchase_mode || 'permanent', runtimeState: row.state || row.status, activeSeconds: row.total_seconds || 0, serverBalanceCents: Number(row.server_balance_cents || 0) } : null;
       }).filter(Boolean));
     }
 
