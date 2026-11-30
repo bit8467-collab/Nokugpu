@@ -189,26 +189,33 @@ async function billActiveServers(env, visitorId, accountId, nowMs = Date.now()) 
     const elapsed = Math.min(30 * 86400, Math.floor((nowMs - lastMs) / 1000));
     const rateUnits = BigInt(runtime.hourly_units || legacyRateUnits(runtime.hourly_cents)), dailyRateBps = Number(yieldRates[product.group] ?? runtime.daily_rate_bps ?? product.dailyRateBps);
     if (!Number.isFinite(lastMs) || elapsed <= 0 || rateUnits <= 0n || !Number.isSafeInteger(dailyRateBps) || dailyRateBps < 0) continue;
-    const available = Math.max(0, Number(runtime.server_balance_cents || 0));
+    const available = Math.max(0, Number(runtime.server_balance_cents || 0)), principal = Number(runtime.principal_cents);
     const costRemainder = runtime.cost_remainder_units == null ? BigInt(Math.max(0, Number(runtime.cost_remainder || 0)))*RATE_UNITS_PER_CENT : BigInt(String(runtime.cost_remainder_units));
-    const yieldRemainder = Math.max(0, Number(runtime.yield_remainder || 0));
-    const costNumerator = rateUnits * BigInt(elapsed) + costRemainder;
-    const requested = costNumerator / RATE_COST_DENOMINATOR;
-    const paused = BigInt(available) <= requested;
-    let activeSeconds = elapsed, charge = paused ? available : Number(requested), nextCostRemainder = Number(costNumerator % RATE_COST_DENOMINATOR);
-    if (paused) {
-      const neededNumerator = BigInt(available)*RATE_COST_DENOMINATOR-costRemainder;
-      const neededSeconds = neededNumerator <= 0n ? 0n : (neededNumerator+rateUnits-1n)/rateUnits;
-      activeSeconds = available > 0 ? Math.min(elapsed, Number(neededSeconds)) : 0;
-      const finalCostNumerator = rateUnits * BigInt(activeSeconds) + costRemainder;
-      charge = Math.min(available, Number(finalCostNumerator / RATE_COST_DENOMINATOR));
-      nextCostRemainder = 0;
-    }
-    const balanceForYield = Math.max(0, available - charge);
-    const yieldNumerator = available * dailyRateBps * activeSeconds + yieldRemainder;
-    const calculatedYieldCents = Math.floor(yieldNumerator / 864000000);
-    const earningsCents = Math.min(balanceForYield, calculatedYieldCents);
-    const nextYieldRemainder = earningsCents < calculatedYieldCents ? 0 : yieldNumerator % 864000000;
+    const yieldRemainder = BigInt(Math.max(0, Number(runtime.yield_remainder || 0)));
+    if (!Number.isSafeInteger(principal) || principal < 0) continue;
+    const yieldDenominator = 864000000n * 10000n, principalBps = BigInt(principal) * BigInt(dailyRateBps) * BigInt(earningsShareBps);
+    const usageAt = seconds => {
+      const elapsedBig = BigInt(seconds), costNumerator = rateUnits * elapsedBig + costRemainder;
+      const payoutNumerator = principalBps * elapsedBig + yieldRemainder;
+      return { costCents: Number(costNumerator / RATE_COST_DENOMINATOR), costRemainder: costNumerator % RATE_COST_DENOMINATOR, payoutCents: Number(payoutNumerator / yieldDenominator), payoutRemainder: payoutNumerator % yieldDenominator };
+    };
+    let activeSeconds = elapsed, paused = available <= 0;
+    if (!paused) {
+      const requested = usageAt(elapsed);
+      if (requested.costCents + requested.payoutCents >= available) {
+        paused = true;
+        let low = 0, high = elapsed;
+        while (low < high) {
+          const middle = Math.ceil((low + high) / 2), usage = usageAt(middle);
+          if (usage.costCents + usage.payoutCents <= available) low = middle;
+          else high = middle - 1;
+        }
+        activeSeconds = low;
+      }
+    } else activeSeconds = 0;
+    const finalUsage = usageAt(activeSeconds), charge = Math.min(available, finalUsage.costCents);
+    const earningsCents = Math.min(Math.max(0, available - charge), finalUsage.payoutCents);
+    const nextCostRemainder = Number(finalUsage.costRemainder), nextYieldRemainder = Number(finalUsage.payoutRemainder);
     const newLast = new Date(nowMs).toISOString();
     const claim = await env.DB.prepare("UPDATE nkg_server_runtime SET last_billed_at = ?, total_seconds = total_seconds + ?, state = ? WHERE order_id = ? AND user_id = ? AND account_id = ? AND state = 'active' AND last_billed_at = ?")
       .bind(newLast, activeSeconds, paused ? "paused_balance" : "active", runtime.order_id, visitorId, accountId, runtime.last_billed_at).run();
@@ -237,16 +244,10 @@ async function billActiveServers(env, visitorId, accountId, nowMs = Date.now()) 
       if (yieldDebit.meta?.changes) {
         await env.DB.prepare("INSERT INTO nkg_server_wallet_transactions (id, order_id, user_id, kind, amount_cents, status, created_at) VALUES (?, ?, ?, 'server_yield_debit', ?, 'settled', ?)")
           .bind(crypto.randomUUID(), runtime.order_id, visitorId, -earningsCents, newLast).run();
-        const earningsShare = Math.floor(earningsCents * earningsShareBps / 10000);
-        const energyShare = earningsCents - earningsShare;
-        if (energyShare > 0) {
-          const energyCredit = await env.DB.prepare("UPDATE nkg_server_wallets SET balance_cents = balance_cents + ?, updated_at = ? WHERE order_id = ? AND user_id = ? AND account_id = ?").bind(energyShare, newLast, runtime.order_id, visitorId, accountId).run();
-          if (energyCredit.meta?.changes) await env.DB.prepare("INSERT INTO nkg_server_wallet_transactions (id, order_id, user_id, kind, amount_cents, status, created_at) VALUES (?, ?, ?, 'server_energy_yield', ?, 'settled', ?)").bind(crypto.randomUUID(), runtime.order_id, visitorId, energyShare, newLast).run();
-        }
         const credit = await env.DB.prepare("UPDATE nkg_platform_wallets SET earnings_cents = earnings_cents + ?, updated_at = ? WHERE user_id = ? AND account_id = ?")
-          .bind(earningsShare, newLast, visitorId, accountId).run();
-        if (credit.meta?.changes && earningsShare > 0) await env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'server_yield', ?, ?, 'settled', 0, ?)")
-          .bind(crypto.randomUUID(), visitorId, accountId, earningsShare, runtime.order_id, newLast).run();
+          .bind(earningsCents, newLast, visitorId, accountId).run();
+        if (credit.meta?.changes) await env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'server_yield', ?, ?, 'settled', 0, ?)")
+          .bind(crypto.randomUUID(), visitorId, accountId, earningsCents, runtime.order_id, newLast).run();
         const remaining = await env.DB.prepare("SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ? AND user_id = ? AND account_id = ?").bind(runtime.order_id, visitorId, accountId).first();
         if (Number(remaining?.balance_cents || 0) <= 0) {
           await env.DB.prepare("UPDATE nkg_server_runtime SET state = 'paused_balance' WHERE order_id = ? AND user_id = ? AND account_id = ? AND state = 'active'").bind(runtime.order_id, visitorId, accountId).run();
@@ -555,19 +556,15 @@ const worker = {
         try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
         if (body.sync === true) {
           await billAllActiveServers(env);
-          const [yieldRows, split, balances] = await Promise.all([
+          const [yieldRows, split] = await Promise.all([
             env.DB.prepare("SELECT tier, daily_rate_bps FROM nkg_daily_yield_rates").all(),
             env.DB.prepare("SELECT energy_bps FROM nkg_yield_split_config WHERE config_id = ?").bind("global").first(),
-            env.DB.prepare("SELECT o.server_id, AVG(w.balance_cents) AS average_balance_cents FROM nkg_managed_orders o JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status = 'active' AND o.sandbox = 0 AND w.balance_cents > 0 GROUP BY o.server_id").all(),
           ]);
           const dailyRates = Object.fromEntries((yieldRows?.results || []).map(row => [row.tier, Number(row.daily_rate_bps)]));
-          const activeBalances = Object.fromEntries((balances?.results || []).map(row => [row.server_id, Number(row.average_balance_cents)]));
           const energyBps = Number(split?.energy_bps ?? 3000), now = new Date().toISOString(), updates = [];
           for (const product of CATALOG) {
-            const average = activeBalances[product.id];
-            const balanceCents = Math.round(Number.isFinite(average) && average > 0 ? average : product.priceCents * 0.05);
             const dailyRateBps = Number(dailyRates[product.group] ?? product.dailyRateBps);
-            let hourlyUnits = BigInt(balanceCents) * BigInt(dailyRateBps) * BigInt(energyBps) / 24n;
+            let hourlyUnits = BigInt(product.priceCents) * BigInt(dailyRateBps) * BigInt(energyBps) / 24n;
             if (hourlyUnits < 1n) hourlyUnits = 1n;
             if (hourlyUnits > 1000000n * RATE_UNIT_SCALE) return response({ error: "La tariffa calcolata supera il limite consentito." }, 400);
             updates.push({ serverId: product.id, hourlyUnits: hourlyUnits.toString(), hourlyCents: minimumHourlyBalanceCents(hourlyUnits) });
@@ -577,7 +574,7 @@ const worker = {
             env.DB.prepare("INSERT INTO nkg_operating_rate_precision (server_id, hourly_units, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET hourly_units = excluded.hourly_units, updated_at = excluded.updated_at").bind(item.serverId, item.hourlyUnits, now),
           ]);
           await env.DB.batch(statements);
-          return response({ ok: true, updated: updates.length, formula: "quota energia giornaliera / 24 ore; saldo medio attivo per modello", rates: updates.map(item => ({ server_id: item.serverId, hourlyUsdt: formatHourlyRate(item.hourlyUnits) })) });
+          return response({ ok: true, updated: updates.length, formula: "costo d'acquisto x rendimento giornaliero x quota energia / 24 ore", rates: updates.map(item => ({ server_id: item.serverId, hourlyUsdt: formatHourlyRate(item.hourlyUnits) })) });
         }
         const serverId = String(body.serverId || ""), hourlyUnits = parseHourlyRateUnits(body.hourlyUsdt);
         if (!CATALOG.some(item => item.id === serverId) || !hourlyUnits) return response({ error: "Imposta un costo operativo valido in USDT/ora, con massimo 10 cifre decimali." }, 400);
@@ -1056,7 +1053,7 @@ const worker = {
       ]);
       const nowMs = Date.now(), lastMs = Date.parse(order.last_billed_at || ""), elapsed = order.state === "active" && Number.isFinite(lastMs) ? Math.max(0, Math.floor((nowMs-lastMs)/1000)) : 0;
       const rateUnits = resolveHourlyRateUnits(order), rate = Number(order.hourly_cents || 0), dailyRateBps = Number(configuredYield?.daily_rate_bps ?? product?.dailyRateBps ?? 0), earningsShareBps = Number(configuredSplit?.earnings_bps ?? 7000);
-      return response({ orderId, state: order.state === 'paused_balance' ? 'paused' : (order.state || order.status), observedAt: new Date(nowMs).toISOString(), activeSeconds: Number(order.total_seconds || 0)+elapsed, hourlyRateCents: rate, hourlyRateUsdt: rateUnits ? formatHourlyRate(rateUnits) : '0.00', energyBalanceCents: Number(wallet?.energy_cents || 0), earningsBalanceCents: Number(wallet?.earnings_cents || 0), serverBalanceCents: Number(order.server_balance_cents || 0), energyCostCents: Number(costs?.total || 0)+(rateUnits ? rateChargeCents(rateUnits, elapsed) : 0), dailyRateBps, dailyEarningsUsdt: Number(order.server_balance_cents || 0)*dailyRateBps*earningsShareBps/10000000000, yieldEarningsCents: Number(yields?.total || 0), telemetryAvailable: false });
+      return response({ orderId, state: order.state === 'paused_balance' ? 'paused' : (order.state || order.status), observedAt: new Date(nowMs).toISOString(), activeSeconds: Number(order.total_seconds || 0)+elapsed, hourlyRateCents: rate, hourlyRateUsdt: rateUnits ? formatHourlyRate(rateUnits) : '0.00', energyBalanceCents: Number(wallet?.energy_cents || 0), earningsBalanceCents: Number(wallet?.earnings_cents || 0), serverBalanceCents: Number(order.server_balance_cents || 0), energyCostCents: Number(costs?.total || 0)+(rateUnits ? rateChargeCents(rateUnits, elapsed) : 0), dailyRateBps, dailyEarningsUsdt: Number(order.price_cents || 0)*dailyRateBps*earningsShareBps/10000000000, yieldEarningsCents: Number(yields?.total || 0), telemetryAvailable: false });
     }
 
     if (path === "/api/servers" && method === "POST") return response({ error: "Per acquistare usa l’endpoint /api/purchases; il catalogo non consente salvataggi gratuiti." }, 405);
