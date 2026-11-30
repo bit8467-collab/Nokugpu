@@ -612,3 +612,18 @@ html,body{background:#f5f7fb}
 .server-detail-page .server-detail-buy{height:52px;font-size:14px;font-weight:800}
 .server-detail-page .server-detail-balance{color:#e1e9f5;font-size:12px}
 .server-detail-page .server-detail-balance strong{color:#fff}
+
+/* Consistent modern back controls across app sections */
+.app-shell .subpage-back{display:inline-flex;align-items:center;justify-content:flex-start;gap:9px;min-height:42px;margin:0 0 12px;padding:0 14px;border:1px solid #dce5f3;border-radius:13px;background:linear-gradient(145deg,#fff,#f2f6fc);color:#344a70;font:700 13px/1.2 'DM Sans',sans-serif;box-shadow:0 5px 13px #223b6414,inset 0 1px #fff;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease,background .16s ease}
+.app-shell .subpage-back svg{width:20px;height:20px;flex:none;padding:3px;border-radius:7px;background:#e8efff;color:#426ef0;transform:rotate(180deg)}
+.app-shell .subpage-back:hover{transform:translateY(-1px);border-color:#afc2ed;background:linear-gradient(145deg,#fff,#eaf0fd);box-shadow:0 8px 17px #223b6422,inset 0 1px #fff;color:#244c9b}
+.app-shell .subpage-back:active{transform:translateY(0) scale(.98);box-shadow:0 3px 8px #223b641a}
+.app-shell .subpage-back:focus-visible{outline:3px solid #8eafff;outline-offset:3px}
+.settings-page .subpage-back{margin-bottom:13px}
+.server-detail-page .subpage-back{margin-bottom:11px;border-color:#7488a8;background:linear-gradient(145deg,#172842ed,#0c1729ed);color:#f1f6ff;box-shadow:0 6px 15px #0005,inset 0 1px #ffffff12}
+.server-detail-page .subpage-back svg{background:#29436a;color:#dceaff}
+.server-detail-page .subpage-back:hover{border-color:#afc8ff;background:linear-gradient(145deg,#20385b,#10213a);color:#fff}
+.server-detail-page .subpage-back:focus-visible{outline-color:#b3ceff}
+.server-detail-page .server-detail-hero,.server-detail-page .server-detail-specs article,.server-detail-page .purchase-mode{transition:border-color .18s ease,background .18s ease,box-shadow .18s ease}
+.server-detail-page .server-purchase-modes .purchase-mode:hover{border-color:#afc8ff;box-shadow:0 7px 18px #0005}
+.server-detail-page .server-purchase-modes .purchase-mode:active{transform:scale(.99)}
