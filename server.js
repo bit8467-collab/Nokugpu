@@ -130,7 +130,7 @@ function parseHourlyRateUnits(value) {
   const [whole, fraction = ""] = text.split(".");
   let units;
   try { units = BigInt(whole) * RATE_UNIT_SCALE + BigInt((fraction + "0000000000").slice(0, 10)); } catch { return null; }
-  if (units < RATE_UNITS_PER_CENT || units > 1000000n * RATE_UNIT_SCALE) return null;
+  if (units <= 0n || units > 1000000n * RATE_UNIT_SCALE) return null;
   return units.toString();
 }
 function legacyRateUnits(hourlyCents) { return (BigInt(Math.max(0, Number(hourlyCents) || 0)) * RATE_UNITS_PER_CENT).toString(); }
@@ -553,6 +553,32 @@ const worker = {
       if (path === "/api/admin/rates" && method === "POST") {
         let body;
         try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+        if (body.sync === true) {
+          await billAllActiveServers(env);
+          const [yieldRows, split, balances] = await Promise.all([
+            env.DB.prepare("SELECT tier, daily_rate_bps FROM nkg_daily_yield_rates").all(),
+            env.DB.prepare("SELECT energy_bps FROM nkg_yield_split_config WHERE config_id = ?").bind("global").first(),
+            env.DB.prepare("SELECT o.server_id, AVG(w.balance_cents) AS average_balance_cents FROM nkg_managed_orders o JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status = 'active' AND o.sandbox = 0 AND w.balance_cents > 0 GROUP BY o.server_id").all(),
+          ]);
+          const dailyRates = Object.fromEntries((yieldRows?.results || []).map(row => [row.tier, Number(row.daily_rate_bps)]));
+          const activeBalances = Object.fromEntries((balances?.results || []).map(row => [row.server_id, Number(row.average_balance_cents)]));
+          const energyBps = Number(split?.energy_bps ?? 3000), now = new Date().toISOString(), updates = [];
+          for (const product of CATALOG) {
+            const average = activeBalances[product.id];
+            const balanceCents = Math.round(Number.isFinite(average) && average > 0 ? average : product.priceCents * 0.05);
+            const dailyRateBps = Number(dailyRates[product.group] ?? product.dailyRateBps);
+            let hourlyUnits = BigInt(balanceCents) * BigInt(dailyRateBps) * BigInt(energyBps) / 24n;
+            if (hourlyUnits < 1n) hourlyUnits = 1n;
+            if (hourlyUnits > 1000000n * RATE_UNIT_SCALE) return response({ error: "La tariffa calcolata supera il limite consentito." }, 400);
+            updates.push({ serverId: product.id, hourlyUnits: hourlyUnits.toString(), hourlyCents: minimumHourlyBalanceCents(hourlyUnits) });
+          }
+          const statements = updates.flatMap(item => [
+            env.DB.prepare("INSERT INTO nkg_operating_rates (server_id, hourly_cents, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET hourly_cents = excluded.hourly_cents, updated_at = excluded.updated_at").bind(item.serverId, item.hourlyCents, now),
+            env.DB.prepare("INSERT INTO nkg_operating_rate_precision (server_id, hourly_units, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET hourly_units = excluded.hourly_units, updated_at = excluded.updated_at").bind(item.serverId, item.hourlyUnits, now),
+          ]);
+          await env.DB.batch(statements);
+          return response({ ok: true, updated: updates.length, formula: "quota energia giornaliera / 24 ore; saldo medio attivo per modello", rates: updates.map(item => ({ server_id: item.serverId, hourlyUsdt: formatHourlyRate(item.hourlyUnits) })) });
+        }
         const serverId = String(body.serverId || ""), hourlyUnits = parseHourlyRateUnits(body.hourlyUsdt);
         if (!CATALOG.some(item => item.id === serverId) || !hourlyUnits) return response({ error: "Imposta un costo operativo valido in USDT/ora, con massimo 10 cifre decimali." }, 400);
         const hourlyCents = minimumHourlyBalanceCents(hourlyUnits), now = new Date().toISOString();
