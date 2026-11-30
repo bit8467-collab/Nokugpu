@@ -451,3 +451,52 @@ html,body{background:#f5f7fb}
 .landing-legal-links a:hover{color:#fff;text-shadow:0 0 14px #a9d6ff,0 2px 8px #000b;transform:translateY(-1px)}
 @media(hover:none){.landing-center-logo:active{transform:perspective(800px) rotateX(0deg) rotateY(0deg) scale(.96);box-shadow:0 8px 24px #0008,0 0 35px #8cc5ffb8,inset 0 2px 8px #0004}}
 @media(prefers-reduced-motion:reduce){.landing-center-logo,.landing-center-logo:before,.landing-center-logo:after,.landing-legal-links a{transition:none}}
+
+/* Profile support shortcut aligned with the page title. */
+.profile-page-intro{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-right:1px}
+.profile-page-heading{min-width:0}.profile-page-heading h1{margin-bottom:0}
+.profile-support-trigger{width:42px;height:42px;flex:none;display:grid;place-items:center;border:1px solid #dfe7f5;border-radius:13px;background:linear-gradient(145deg,#fff,#f2f6ff);color:#426ef0;box-shadow:0 5px 13px #26385810;cursor:pointer;transition:transform .18s,background .18s,border-color .18s,box-shadow .18s}
+.profile-support-trigger:hover{transform:translateY(-2px);background:#edf3ff;border-color:#c8d7f3;box-shadow:0 9px 18px #426ef020}
+.profile-support-trigger:active{transform:scale(.96)}
+.profile-support-trigger:focus-visible{outline:3px solid #a9bcff;outline-offset:2px}
+
+/* Easier-to-scan owned server cards and a structured server balance/recharge panel. */
+.owned-server-list{grid-template-columns:minmax(0,1fr);gap:11px}
+.owned-server-list>.server-card{padding:14px 15px;border:1px solid #e7ebf2;border-radius:14px;background:#fff;box-shadow:0 5px 16px #26385809}
+.owned-server-list .server-card-top{gap:11px}
+.owned-server-list .gpu-tile{width:46px;height:46px;flex:none;border-radius:12px;font-size:10px}
+.owned-server-list .server-ident h3{font-size:13px}
+.owned-server-list .server-ident p{font-size:10px}
+.owned-server-list .server-name-row{gap:6px}
+.owned-server-list .status-pill{padding:4px 7px;font-size:8px}
+.owned-server-list .spec-row{gap:7px;margin:12px 0;padding:0}
+.owned-server-list .spec-row span{font-size:9px;padding:6px 8px}
+.owned-server-list .server-card-bottom{flex-direction:row;align-items:center;justify-content:space-between;gap:12px;margin-top:0;padding-top:11px}
+.owned-server-list .price strong{font-size:14px}
+.owned-server-list .server-detail-button{width:auto;flex:none;min-height:38px;padding:0 12px;font-size:10px;white-space:nowrap}
+.server-stats-page .subpage-back{margin-bottom:2px}
+.server-stats-page .page-intro{padding-bottom:14px}
+.server-stats-page .server-wallet-card{display:grid;grid-template-columns:1fr;gap:12px;margin-bottom:12px;padding:16px;border:1px solid #e7ebf2;border-radius:15px;background:#fff;box-shadow:0 5px 16px #26385809}
+.server-wallet-main{display:grid;gap:5px}
+.server-wallet-main>span,.server-wallet-general>span{font-size:10px;color:#818b9c}
+.server-wallet-main>strong{font:750 25px/1.15 'Manrope',sans-serif;color:#273650}
+.server-wallet-main>strong small{font:600 12px 'DM Sans',sans-serif;color:#8893a5}
+.server-wallet-general{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:10px;border-top:1px solid #edf0f4}
+.server-wallet-general strong{font-size:11px;color:#536078;white-space:nowrap}
+.server-stats-page .server-recharge-card{margin:0 0 14px;padding:15px;border:1px solid #e7ebf2;border-radius:15px;background:#fff;box-shadow:0 5px 16px #26385809}
+.server-recharge-heading{display:flex;align-items:center;gap:10px;margin-bottom:13px}
+.server-recharge-icon{width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:11px;background:#edf2ff;color:#4b6fe0}
+.server-recharge-heading h2{margin:0;color:#273650;font:700 13px/1.25 'Manrope',sans-serif}
+.server-recharge-heading p{margin:4px 0 0;color:#8992a2;font-size:10px;line-height:1.45}
+.server-recharge-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px}
+.server-recharge-form .field{min-width:0;margin:0}
+.server-recharge-form .field>span{font-size:9px}
+.server-recharge-form .field input{height:42px;border-radius:10px}
+.server-recharge-form .form-action{width:auto;height:42px;min-width:135px;padding:0 12px;border-radius:10px;font-size:10px}
+.server-recharge-form .form-error{grid-column:1/-1;margin:0}
+.server-stats-page .server-stats-body{gap:10px}
+.server-stats-page .server-live-banner{padding:13px;border-radius:13px}
+.server-stats-page .server-live-grid{gap:8px}
+.server-stats-page .server-live-grid article{padding:12px;border:1px solid #e8edf4;border-radius:12px;background:#fff;box-shadow:0 3px 12px #26385807}
+.server-stats-page .server-live-grid article strong{font-size:14px}
+@media(max-width:380px){.owned-server-list .server-card-bottom{align-items:stretch;flex-direction:column}.owned-server-list .server-detail-button{width:100%;justify-content:center}.server-recharge-form{grid-template-columns:1fr}.server-recharge-form .form-action{width:100%}}
