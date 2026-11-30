@@ -500,3 +500,63 @@ html,body{background:#f5f7fb}
 .server-stats-page .server-live-grid article{padding:12px;border:1px solid #e8edf4;border-radius:12px;background:#fff;box-shadow:0 3px 12px #26385807}
 .server-stats-page .server-live-grid article strong{font-size:14px}
 @media(max-width:380px){.owned-server-list .server-card-bottom{align-items:stretch;flex-direction:column}.owned-server-list .server-detail-button{width:100%;justify-content:center}.server-recharge-form{grid-template-columns:1fr}.server-recharge-form .form-action{width:100%}}
+
+/* Dark admin workspace */
+.embedded-admin{background:#0b1220;color:#e5edf8;color-scheme:dark}
+.embedded-admin .admin-layout,.embedded-admin .admin-workspace{background:#0b1220}
+.embedded-admin .admin-top{background:#111b2d;border-color:#25334a}
+.embedded-admin .admin-brand,.embedded-admin .page-title h1,.embedded-admin .admin-page-title h1{color:#f0f5fc}
+.embedded-admin .admin-brand>span:last-child{border-color:#35445d;color:#9eacc2}
+.embedded-admin .back-link{color:#a9b7cc}
+.embedded-admin .eyebrow{color:#91a2bd}
+.embedded-admin .admin-page-title p,.embedded-admin .page-title p,.embedded-admin .panel-note{color:#a6b3c7}
+.embedded-admin .feedback{color:#f1a8a8}
+.embedded-admin .refresh-button{background:#19263a;border-color:#34435b;color:#d9e3f2}
+.embedded-admin .refresh-button:hover{background:#22334d;border-color:#5875a4;color:#fff}
+.embedded-admin .metric,.embedded-admin .admin-panel{background:#131f32;border-color:#2a3951;box-shadow:0 8px 24px #0003;color:#e3ebf7}
+.embedded-admin .metric span,.embedded-admin .rate-config small,.embedded-admin .rate-list{color:#a4b2c7}
+.embedded-admin .metric strong,.embedded-admin .account-name,.embedded-admin .amount{color:#edf3fc}
+.embedded-admin .admin-overview-card{background:linear-gradient(120deg,#17243a,#121d30);border-color:#2b3b54;box-shadow:0 8px 24px #0003}
+.embedded-admin .admin-overview-card h2{color:#e7eef9}
+.embedded-admin .admin-overview-card p{color:#a8b5c9}
+.embedded-admin .admin-overview-card button{background:#263a59;color:#dbe8ff}
+.embedded-admin .admin-overview-card button:hover{background:#30496e}
+.embedded-admin .panel-head h2,.embedded-admin .admin-subsection-head h3{color:#eef3fb}
+.embedded-admin .tabs{background:#0e1829}
+.embedded-admin .tabs button{color:#a8b5c9}
+.embedded-admin .tabs button.active{background:#263957;color:#e4edfc;box-shadow:0 1px 5px #0005}
+.embedded-admin th{background:#1a2940;border-color:#304059;color:#aebbd0}
+.embedded-admin td{border-color:#29374c;color:#c4cede}
+.embedded-admin .account-email,.embedded-admin .subline{color:#98a8bf}
+.embedded-admin .status{background:#463819;color:#f2d58c}
+.embedded-admin .status.approved{background:#163a31;color:#8de0bd}
+.embedded-admin .status.rejected{background:#482831;color:#ffb0b9}
+.embedded-admin .decision.approve{background:#1b473a;color:#a6e6ca}
+.embedded-admin .decision.reject{background:#4a2932;color:#ffbec5}
+.embedded-admin .empty{color:#9eacc1}
+.embedded-admin .rate-config,.embedded-admin .admin-user-form,.embedded-admin .yield-rate-grid label{background:#17243a;border-color:#2e3d55}
+.embedded-admin .rate-config b,.embedded-admin .yield-rate-grid label>span{color:#d6e1f1}
+.embedded-admin .admin-user-form label,.embedded-admin .yield-rate-grid label{color:#aab8cc}
+.embedded-admin .address-form label span{color:#aab8cc}
+.embedded-admin input,.embedded-admin select,.embedded-admin textarea{background:#0e192a;border-color:#35445d;color:#e5edf8}
+.embedded-admin input::placeholder,.embedded-admin textarea::placeholder{color:#8494ad}
+.embedded-admin input:focus,.embedded-admin select:focus,.embedded-admin textarea:focus{outline:2px solid #617fac;outline-offset:1px}
+.embedded-admin .admin-support-list,.embedded-admin .admin-support-thread{background:#131f32;border-color:#2b3a51}
+.embedded-admin .admin-support-list h3,.embedded-admin .admin-support-thread>header{background:#1a2940;border-color:#2d3b52;color:#e3ebf7}
+.embedded-admin .admin-support-thread>header strong{color:#e7eef9}
+.embedded-admin .admin-support-thread>header small,.embedded-admin .admin-support-conversation small,.embedded-admin .admin-support-conversation em,.embedded-admin .admin-support-conversation-meta time{color:#9cabc0}
+.embedded-admin .admin-support-conversation{border-color:#2b3950;color:#dce6f4}
+.embedded-admin .admin-support-conversation:hover,.embedded-admin .admin-support-conversation.active{background:#223550}
+.embedded-admin .admin-support-form{background:#17243a;border-color:#2d3b52}
+.embedded-admin .admin-support-messages{background:#0e192a}
+.embedded-admin .admin-support-messages .support-message{background:#1a2940;border-color:#33445e;color:#e3ebf7;box-shadow:none}
+.embedded-admin .admin-support-messages .support-message.from-user{background:#263b59;border-color:#405a7c}
+.embedded-admin .admin-support-messages .support-message p{color:#e2eaf5}
+.embedded-admin .admin-support-messages .support-message>span{color:#d5bd83}
+.embedded-admin .admin-support-messages .support-message time{color:#9eacc1}
+.embedded-admin .admin-support-form textarea{background:#0e192a;border-color:#35445d;color:#e5edf8}
+.embedded-admin .admin-sidebar{background:#0d1728;border-right:1px solid #24324a}
+.embedded-admin .gate-card{background:#131f32;border-color:#2a3951;color:#e5edf8;box-shadow:0 18px 50px #0005}
+.embedded-admin .gate-card h1{color:#f0f5fc}
+.embedded-admin .gate-card p{color:#a6b3c7}
+.embedded-admin ::selection{background:#34527b;color:#fff}
