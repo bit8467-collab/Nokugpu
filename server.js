@@ -172,14 +172,19 @@ async function ensureTokenWallet(env, visitorId, accountId, now = new Date().toI
 }
 
 async function billActiveServers(env, visitorId, accountId, nowMs = Date.now()) {
-  const yieldRateRows = await env.DB.prepare("SELECT tier, daily_rate_bps FROM nkg_daily_yield_rates").all();
+  const [yieldRateRows, yieldSplitRows, legacyYieldSplit] = await Promise.all([
+    env.DB.prepare("SELECT tier, daily_rate_bps FROM nkg_daily_yield_rates").all(),
+    env.DB.prepare("SELECT config_id, earnings_bps, energy_bps FROM nkg_yield_split_config WHERE config_id IN ('entry','pro','enterprise')").all(),
+    env.DB.prepare("SELECT earnings_bps, energy_bps FROM nkg_yield_split_config WHERE config_id = ?").bind("global").first(),
+  ]);
   const yieldRates = Object.fromEntries((yieldRateRows?.results || []).map(row => [row.tier, Number(row.daily_rate_bps)]));
-  const yieldSplit = await env.DB.prepare("SELECT earnings_bps, energy_bps FROM nkg_yield_split_config WHERE config_id = ?").bind("global").first();
-  const earningsShareBps = Number(yieldSplit?.earnings_bps ?? 7000);
+  const yieldShares = Object.fromEntries((yieldSplitRows?.results || []).map(row => [row.config_id, Number(row.earnings_bps)]));
+  const legacyEarningsShareBps = Number(legacyYieldSplit?.earnings_bps ?? 7000);
   const { results } = await env.DB.prepare("SELECT r.order_id, r.server_id, r.last_billed_at, r.total_seconds, p.hourly_cents, rp.hourly_units, w.balance_cents AS server_balance_cents, o.price_cents, a.principal_cents, a.daily_rate_bps, a.cost_remainder, cp.cost_remainder_units, a.yield_remainder FROM nkg_server_runtime r JOIN nkg_operating_rates p ON p.server_id = r.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = r.server_id JOIN nkg_managed_orders o ON o.id = r.order_id LEFT JOIN nkg_server_wallets w ON w.order_id = r.order_id LEFT JOIN nkg_server_accruals a ON a.order_id = r.order_id LEFT JOIN nkg_server_cost_precision cp ON cp.order_id = r.order_id WHERE r.user_id = ? AND r.account_id = ? AND r.state = 'active' LIMIT 50").bind(visitorId, accountId).all();
   for (const runtime of results || []) {
     const product = CATALOG.find(item => item.id === runtime.server_id);
     if (!product) continue;
+    const earningsShareBps = Number(yieldShares[product.group] ?? legacyEarningsShareBps);
     if (runtime.daily_rate_bps == null) {
       await env.DB.prepare("INSERT OR IGNORE INTO nkg_server_accruals (order_id, principal_cents, daily_rate_bps, cost_remainder, yield_remainder) VALUES (?, ?, ?, 0, 0)").bind(runtime.order_id, Number(runtime.price_cents || 0), yieldRates[product.group] ?? product.dailyRateBps).run();
       await env.DB.prepare("UPDATE nkg_server_runtime SET last_billed_at = ? WHERE order_id = ? AND state = 'active' AND last_billed_at = ?").bind(new Date(nowMs).toISOString(), runtime.order_id, runtime.last_billed_at).run();
@@ -384,17 +389,24 @@ const worker = {
       if (path === "/api/admin/repair-split" && method === "GET") {
         const now = new Date().toISOString();
         await env.DB.prepare("INSERT OR IGNORE INTO nkg_yield_split_config (config_id, earnings_bps, energy_bps, updated_at) VALUES ('global', 7000, 3000, ?)").bind(now).run();
-        const row = await env.DB.prepare("SELECT earnings_bps, energy_bps, updated_at FROM nkg_yield_split_config WHERE config_id = ?").bind("global").first();
-        return response({ earningsPercent: Number(row?.earnings_bps ?? 7000) / 100, energyPercent: Number(row?.energy_bps ?? 3000) / 100, updated_at: row?.updated_at || now });
+        const legacy = await env.DB.prepare("SELECT earnings_bps, energy_bps, updated_at FROM nkg_yield_split_config WHERE config_id = ?").bind("global").first();
+        await env.DB.batch(["entry", "pro", "enterprise"].map(tier => env.DB.prepare("INSERT OR IGNORE INTO nkg_yield_split_config (config_id, earnings_bps, energy_bps, updated_at) VALUES (?, ?, ?, ?)").bind(tier, Number(legacy?.earnings_bps ?? 7000), Number(legacy?.energy_bps ?? 3000), legacy?.updated_at || now)));
+        const { results } = await env.DB.prepare("SELECT config_id, earnings_bps, energy_bps, updated_at FROM nkg_yield_split_config WHERE config_id IN ('entry','pro','enterprise')").all();
+        const splits = Object.fromEntries((results || []).map(row => [row.config_id, { earningsPercent: Number(row.earnings_bps) / 100, energyPercent: Number(row.energy_bps) / 100, updated_at: row.updated_at }]));
+        return response({ splits, updated_at: Object.values(splits).map(row => row.updated_at).sort().at(-1) || now });
       }
       if (path === "/api/admin/repair-split" && method === "POST") {
         let body;
         try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
-        const earnings = Number(body.earningsPercent), energy = Number(body.energyPercent);
-        if (![earnings, energy].every(value => Number.isFinite(value) && value >= 0 && value <= 100 && Math.abs(value * 100 - Math.round(value * 100)) < 0.0001) || Math.round(earnings * 100) + Math.round(energy * 100) !== 10000) return response({ error: "Le quote devono essere percentuali da 0 a 100, con massimo due decimali, e la somma deve essere 100%." }, 400);
+        const tiers = ["entry", "pro", "enterprise"], splits = body.splits || {};
+        const values = tiers.map(tier => {
+          const config = splits[tier] || (body.earningsPercent != null ? { earningsPercent: body.earningsPercent, energyPercent: body.energyPercent } : {});
+          return { tier, earnings: Number(config.earningsPercent), energy: Number(config.energyPercent) };
+        });
+        if (values.some(({ earnings, energy }) => ![earnings, energy].every(value => Number.isFinite(value) && value >= 0 && value <= 100 && Math.abs(value * 100 - Math.round(value * 100)) < 0.0001) || Math.round(earnings * 100) + Math.round(energy * 100) !== 10000)) return response({ error: "Le quote di ogni fascia devono essere percentuali valide, con massimo due decimali, e sommare 100%." }, 400);
         const now = new Date().toISOString();
-        await env.DB.prepare("INSERT INTO nkg_yield_split_config (config_id, earnings_bps, energy_bps, updated_at) VALUES ('global', ?, ?, ?) ON CONFLICT(config_id) DO UPDATE SET earnings_bps = excluded.earnings_bps, energy_bps = excluded.energy_bps, updated_at = excluded.updated_at").bind(Math.round(earnings * 100), Math.round(energy * 100), now).run();
-        return response({ ok: true, earningsPercent: earnings, energyPercent: energy, updated_at: now });
+        await env.DB.batch(values.map(({ tier, earnings, energy }) => env.DB.prepare("INSERT INTO nkg_yield_split_config (config_id, earnings_bps, energy_bps, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(config_id) DO UPDATE SET earnings_bps = excluded.earnings_bps, energy_bps = excluded.energy_bps, updated_at = excluded.updated_at").bind(tier, Math.round(earnings * 100), Math.round(energy * 100), now)));
+        return response({ ok: true, splits: Object.fromEntries(values.map(({ tier, earnings, energy }) => [tier, { earningsPercent: earnings, energyPercent: energy }])), updated_at: now });
       }
 
       if (path === "/api/admin/users" && method === "GET") {
@@ -556,14 +568,16 @@ const worker = {
         try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
         if (body.sync === true) {
           await billAllActiveServers(env);
-          const [yieldRows, split] = await Promise.all([
+          const [yieldRows, splitRows, legacySplit] = await Promise.all([
             env.DB.prepare("SELECT tier, daily_rate_bps FROM nkg_daily_yield_rates").all(),
+            env.DB.prepare("SELECT config_id, energy_bps FROM nkg_yield_split_config WHERE config_id IN ('entry','pro','enterprise')").all(),
             env.DB.prepare("SELECT energy_bps FROM nkg_yield_split_config WHERE config_id = ?").bind("global").first(),
           ]);
           const dailyRates = Object.fromEntries((yieldRows?.results || []).map(row => [row.tier, Number(row.daily_rate_bps)]));
-          const energyBps = Number(split?.energy_bps ?? 3000), now = new Date().toISOString(), updates = [];
+          const energyShares = Object.fromEntries((splitRows?.results || []).map(row => [row.config_id, Number(row.energy_bps)]));
+          const legacyEnergyBps = Number(legacySplit?.energy_bps ?? 3000), now = new Date().toISOString(), updates = [];
           for (const product of CATALOG) {
-            const dailyRateBps = Number(dailyRates[product.group] ?? product.dailyRateBps);
+            const dailyRateBps = Number(dailyRates[product.group] ?? product.dailyRateBps), energyBps = Number(energyShares[product.group] ?? legacyEnergyBps);
             let hourlyUnits = BigInt(product.priceCents) * BigInt(dailyRateBps) * BigInt(energyBps) / 24n;
             if (hourlyUnits < 1n) hourlyUnits = 1n;
             if (hourlyUnits > 1000000n * RATE_UNIT_SCALE) return response({ error: "La tariffa calcolata supera il limite consentito." }, 400);
@@ -574,7 +588,7 @@ const worker = {
             env.DB.prepare("INSERT INTO nkg_operating_rate_precision (server_id, hourly_units, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET hourly_units = excluded.hourly_units, updated_at = excluded.updated_at").bind(item.serverId, item.hourlyUnits, now),
           ]);
           await env.DB.batch(statements);
-          return response({ ok: true, updated: updates.length, formula: "costo d'acquisto x rendimento giornaliero x quota energia / 24 ore", rates: updates.map(item => ({ server_id: item.serverId, hourlyUsdt: formatHourlyRate(item.hourlyUnits) })) });
+          return response({ ok: true, updated: updates.length, formula: "costo d'acquisto x rendimento giornaliero x quota energia specifica della fascia / 24 ore", rates: updates.map(item => ({ server_id: item.serverId, hourlyUsdt: formatHourlyRate(item.hourlyUnits) })) });
         }
         const serverId = String(body.serverId || ""), hourlyUnits = parseHourlyRateUnits(body.hourlyUsdt);
         if (!CATALOG.some(item => item.id === serverId) || !hourlyUnits) return response({ error: "Imposta un costo operativo valido in USDT/ora, con massimo 10 cifre decimali." }, 400);
@@ -1049,7 +1063,7 @@ const worker = {
         env.DB.prepare("SELECT COALESCE(SUM(ABS(amount_cents)),0) AS total FROM nkg_server_wallet_transactions WHERE user_id = ? AND order_id = ? AND kind = 'server_energy_cost'").bind(visitorId, orderId).first(),
         env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS total FROM nkg_wallet_transactions WHERE user_id = ? AND account_id = ? AND kind = 'server_yield' AND reference = ?").bind(visitorId, account.account_id, orderId).first(),
         env.DB.prepare("SELECT daily_rate_bps FROM nkg_daily_yield_rates WHERE tier = ?").bind(product?.group || "entry").first(),
-        env.DB.prepare("SELECT earnings_bps FROM nkg_yield_split_config WHERE config_id = 'global'").first(),
+        env.DB.prepare("SELECT COALESCE((SELECT earnings_bps FROM nkg_yield_split_config WHERE config_id = ?), (SELECT earnings_bps FROM nkg_yield_split_config WHERE config_id = 'global'), 7000) AS earnings_bps").bind(product?.group || "entry").first(),
       ]);
       const nowMs = Date.now(), lastMs = Date.parse(order.last_billed_at || ""), elapsed = order.state === "active" && Number.isFinite(lastMs) ? Math.max(0, Math.floor((nowMs-lastMs)/1000)) : 0;
       const rateUnits = resolveHourlyRateUnits(order), rate = Number(order.hourly_cents || 0), dailyRateBps = Number(configuredYield?.daily_rate_bps ?? product?.dailyRateBps ?? 0), earningsShareBps = Number(configuredSplit?.earnings_bps ?? 7000);
