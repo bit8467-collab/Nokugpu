@@ -24,7 +24,7 @@ CREATE INDEX IF NOT EXISTS nkg_wallet_tx_status ON nkg_wallet_transactions (stat
 CREATE TABLE IF NOT EXISTS nkg_admin_reviews (transaction_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, action TEXT NOT NULL, created_at TEXT NOT NULL, applied INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS nkg_admin_reviews_actor ON nkg_admin_reviews (user_id, created_at);
 CREATE TABLE IF NOT EXISTS nkg_platform_wallets (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, energy_cents INTEGER NOT NULL DEFAULT 0, earnings_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS nkg_server_wallets (order_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, balance_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_rental_terms (order_id TEXT PRIMARY KEY, mode TEXT NOT NULL, monthly_cents INTEGER NOT NULL DEFAULT 0, next_due_at TEXT);\nCREATE TABLE IF NOT EXISTS nkg_server_wallet_transactions (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_server_accruals (order_id TEXT PRIMARY KEY, principal_cents INTEGER NOT NULL, daily_rate_bps INTEGER NOT NULL, cost_remainder INTEGER NOT NULL DEFAULT 0, yield_remainder INTEGER NOT NULL DEFAULT 0);\nCREATE TABLE IF NOT EXISTS nkg_daily_yield_rates (tier TEXT PRIMARY KEY, daily_rate_bps INTEGER NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS nkg_server_wallets (order_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, balance_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_rental_terms (order_id TEXT PRIMARY KEY, mode TEXT NOT NULL, monthly_cents INTEGER NOT NULL DEFAULT 0, next_due_at TEXT);\nCREATE TABLE IF NOT EXISTS nkg_server_wallet_transactions (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_server_accruals (order_id TEXT PRIMARY KEY, principal_cents INTEGER NOT NULL, daily_rate_bps INTEGER NOT NULL, cost_remainder INTEGER NOT NULL DEFAULT 0, yield_remainder INTEGER NOT NULL DEFAULT 0);\nCREATE TABLE IF NOT EXISTS nkg_daily_yield_rates (tier TEXT PRIMARY KEY, daily_rate_bps INTEGER NOT NULL, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_yield_split_config (config_id TEXT PRIMARY KEY, earnings_bps INTEGER NOT NULL DEFAULT 7000, energy_bps INTEGER NOT NULL DEFAULT 3000, updated_at TEXT NOT NULL);
 INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('entry', 30, CURRENT_TIMESTAMP);
 INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('pro', 94, CURRENT_TIMESTAMP);
 INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('enterprise', 120, CURRENT_TIMESTAMP);
@@ -174,6 +174,8 @@ async function ensureTokenWallet(env, visitorId, accountId, now = new Date().toI
 async function billActiveServers(env, visitorId, accountId, nowMs = Date.now()) {
   const yieldRateRows = await env.DB.prepare("SELECT tier, daily_rate_bps FROM nkg_daily_yield_rates").all();
   const yieldRates = Object.fromEntries((yieldRateRows?.results || []).map(row => [row.tier, Number(row.daily_rate_bps)]));
+  const yieldSplit = await env.DB.prepare("SELECT earnings_bps, energy_bps FROM nkg_yield_split_config WHERE config_id = ?").bind("global").first();
+  const earningsShareBps = Number(yieldSplit?.earnings_bps ?? 7000);
   const { results } = await env.DB.prepare("SELECT r.order_id, r.server_id, r.last_billed_at, r.total_seconds, p.hourly_cents, rp.hourly_units, w.balance_cents AS server_balance_cents, o.price_cents, a.principal_cents, a.daily_rate_bps, a.cost_remainder, cp.cost_remainder_units, a.yield_remainder FROM nkg_server_runtime r JOIN nkg_operating_rates p ON p.server_id = r.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = r.server_id JOIN nkg_managed_orders o ON o.id = r.order_id LEFT JOIN nkg_server_wallets w ON w.order_id = r.order_id LEFT JOIN nkg_server_accruals a ON a.order_id = r.order_id LEFT JOIN nkg_server_cost_precision cp ON cp.order_id = r.order_id WHERE r.user_id = ? AND r.account_id = ? AND r.state = 'active' LIMIT 50").bind(visitorId, accountId).all();
   for (const runtime of results || []) {
     const product = CATALOG.find(item => item.id === runtime.server_id);
@@ -227,10 +229,15 @@ async function billActiveServers(env, visitorId, accountId, nowMs = Date.now()) 
     await env.DB.prepare("INSERT INTO nkg_server_cost_precision (order_id, cost_remainder_units) VALUES (?, ?) ON CONFLICT(order_id) DO UPDATE SET cost_remainder_units = excluded.cost_remainder_units")
       .bind(runtime.order_id, nextCostRemainder).run();
     if (earningsCents > 0) {
-      const credit = await env.DB.prepare("UPDATE nkg_platform_wallets SET earnings_cents = earnings_cents + ?, updated_at = ? WHERE user_id = ? AND account_id = ?")
-        .bind(earningsCents, newLast, visitorId, accountId).run();
-      if (credit.meta?.changes) await env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'server_yield', ?, ?, 'settled', 0, ?)")
-        .bind(crypto.randomUUID(), visitorId, accountId, earningsCents, runtime.order_id, newLast).run();
+      const earningsShare = Math.floor(earningsCents * earningsShareBps / 10000);
+      const energyShare = earningsCents - earningsShare;
+      await ensurePlatformWallet(env, visitorId, accountId, newLast);
+      const credit = await env.DB.prepare("UPDATE nkg_platform_wallets SET earnings_cents = earnings_cents + ?, energy_cents = energy_cents + ?, updated_at = ? WHERE user_id = ? AND account_id = ?")
+        .bind(earningsShare, energyShare, newLast, visitorId, accountId).run();
+      if (credit.meta?.changes && earningsShare > 0) await env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'server_yield', ?, ?, 'settled', 0, ?)")
+        .bind(crypto.randomUUID(), visitorId, accountId, earningsShare, runtime.order_id, newLast).run();
+      if (credit.meta?.changes && energyShare > 0) await env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'server_energy_yield', ?, ?, 'settled', 0, ?)")
+        .bind(crypto.randomUUID(), visitorId, accountId, energyShare, runtime.order_id, newLast).run();
     }
     if (paused) await env.DB.prepare("UPDATE nkg_managed_orders SET status = 'paused' WHERE id = ? AND user_id = ? AND status = 'active'").bind(runtime.order_id, visitorId).run();
   }
@@ -356,6 +363,22 @@ const worker = {
         const now = new Date().toISOString();
         await env.DB.batch(tiers.map((tier, index) => env.DB.prepare("INSERT INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES (?, ?, ?) ON CONFLICT(tier) DO UPDATE SET daily_rate_bps = excluded.daily_rate_bps, updated_at = excluded.updated_at").bind(tier, Math.round(values[index] * 100), now)));
         return response({ ok: true, rates: tiers.map((tier, index) => ({ tier, dailyPercent: values[index] })) });
+      }
+
+      if (path === "/api/admin/repair-split" && method === "GET") {
+        const now = new Date().toISOString();
+        await env.DB.prepare("INSERT OR IGNORE INTO nkg_yield_split_config (config_id, earnings_bps, energy_bps, updated_at) VALUES ('global', 7000, 3000, ?)").bind(now).run();
+        const row = await env.DB.prepare("SELECT earnings_bps, energy_bps, updated_at FROM nkg_yield_split_config WHERE config_id = ?").bind("global").first();
+        return response({ earningsPercent: Number(row?.earnings_bps ?? 7000) / 100, energyPercent: Number(row?.energy_bps ?? 3000) / 100, updated_at: row?.updated_at || now });
+      }
+      if (path === "/api/admin/repair-split" && method === "POST") {
+        let body;
+        try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+        const earnings = Number(body.earningsPercent), energy = Number(body.energyPercent);
+        if (![earnings, energy].every(value => Number.isFinite(value) && value >= 0 && value <= 100 && Math.abs(value * 100 - Math.round(value * 100)) < 0.0001) || Math.round(earnings * 100) + Math.round(energy * 100) !== 10000) return response({ error: "Le quote devono essere percentuali da 0 a 100, con massimo due decimali, e la somma deve essere 100%." }, 400);
+        const now = new Date().toISOString();
+        await env.DB.prepare("INSERT INTO nkg_yield_split_config (config_id, earnings_bps, energy_bps, updated_at) VALUES ('global', ?, ?, ?) ON CONFLICT(config_id) DO UPDATE SET earnings_bps = excluded.earnings_bps, energy_bps = excluded.energy_bps, updated_at = excluded.updated_at").bind(Math.round(earnings * 100), Math.round(energy * 100), now).run();
+        return response({ ok: true, earningsPercent: earnings, energyPercent: energy, updated_at: now });
       }
 
       if (path === "/api/admin/users" && method === "GET") {
