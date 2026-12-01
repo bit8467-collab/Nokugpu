@@ -49,7 +49,11 @@ CREATE TABLE IF NOT EXISTS nkg_referral_rewards (deposit_id TEXT NOT NULL, user_
 CREATE INDEX IF NOT EXISTS nkg_referral_rewards_owner ON nkg_referral_rewards (user_id, tier);
 CREATE TABLE IF NOT EXISTS nkg_kyc_requests (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, reviewed_at TEXT, reviewed_by TEXT);
 CREATE INDEX IF NOT EXISTS nkg_kyc_requests_status_created ON nkg_kyc_requests (status, created_at);
-CREATE INDEX IF NOT EXISTS nkg_kyc_requests_user ON nkg_kyc_requests (user_id, account_id);`;
+CREATE INDEX IF NOT EXISTS nkg_kyc_requests_user ON nkg_kyc_requests (user_id, account_id);
+CREATE TABLE IF NOT EXISTS nkg_kyc_details (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, first_name TEXT NOT NULL, last_name TEXT NOT NULL, birth_date TEXT NOT NULL, nationality TEXT NOT NULL, document_type TEXT NOT NULL, document_number TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS nkg_kyc_details_user ON nkg_kyc_details (user_id, account_id);
+CREATE TABLE IF NOT EXISTS nkg_kyc_documents (account_id TEXT NOT NULL, user_id TEXT NOT NULL, document_kind TEXT NOT NULL, chunk_index INTEGER NOT NULL, content BLOB NOT NULL, PRIMARY KEY (account_id, document_kind, chunk_index));
+CREATE INDEX IF NOT EXISTS nkg_kyc_documents_user ON nkg_kyc_documents (user_id, account_id);`;
 
 function hex(bytes) { return Array.from(bytes).map(value => value.toString(16).padStart(2, "0")).join(""); }
 function unhex(value) { return new Uint8Array((value.match(/.{2}/g) || []).map(pair => parseInt(pair, 16))); }
@@ -412,6 +416,26 @@ async function billAllActiveServers(env) {
   for (const row of results || []) await billActiveServers(env, row.user_id, row.account_id);
 }
 
+function decodeKycImage(value) {
+  const encoded = String(value || "");
+  if (!encoded || encoded.length > 420000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error("Foto non valida o troppo grande.");
+  let binary;
+  try { binary = atob(encoded); } catch { throw new Error("Formato foto non valido."); }
+  if (binary.length < 4 || binary.length > 300 * 1024) throw new Error("Ogni foto deve essere inferiore a 300 KB dopo la compressione.");
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  if (bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255) throw new Error("Le foto devono essere immagini JPEG.");
+  return bytes;
+}
+function encodeKycImage(chunks) {
+  let binary = "";
+  for (const chunk of chunks) {
+    const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+    for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  }
+  return btoa(binary);
+}
+
 const worker = {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -650,14 +674,27 @@ const worker = {
         return response(results || []);
       }
       const kycReviewMatch = path.match(/^\/api\/admin\/kyc\/([a-f0-9-]{36})$/i);
+      if (kycReviewMatch && method === "GET") {
+        const accountId = kycReviewMatch[1];
+        const details = await env.DB.prepare("SELECT k.status, k.created_at, a.display_name, a.email, d.first_name, d.last_name, d.birth_date, d.nationality, d.document_type, d.document_number FROM nkg_kyc_requests k JOIN nkg_kyc_details d ON d.account_id = k.account_id JOIN nkg_auth_accounts a ON a.account_id = k.account_id WHERE k.account_id = ? AND k.status = 'pending'").bind(accountId).first();
+        if (!details) return response({ error: "Richiesta KYC non disponibile." }, 404);
+        const { results } = await env.DB.prepare("SELECT document_kind, chunk_index, content FROM nkg_kyc_documents WHERE account_id = ? ORDER BY document_kind, chunk_index").bind(accountId).all();
+        const images = {};
+        for (const kind of ["front", "back", "selfie"]) images[kind] = encodeKycImage((results || []).filter(row => row.document_kind === kind).map(row => row.content));
+        return response({ ...details, images });
+      }
       if (kycReviewMatch && method === "PATCH") {
         let body;
         try { body = await request.json(); } catch { return response({ error: "Decisione non valida." }, 400); }
         const action = String(body.action || ""), status = action === "verify" ? "verified" : action === "reject" ? "rejected" : "";
         if (!status) return response({ error: "Decisione KYC non valida." }, 400);
-        const now = new Date().toISOString();
-        const result = await env.DB.prepare("UPDATE nkg_kyc_requests SET status = ?, reviewed_at = ?, reviewed_by = ? WHERE account_id = ? AND status = 'pending'").bind(status, now, visitorId, kycReviewMatch[1]).run();
-        if (!result?.meta?.changes) return response({ error: "Richiesta non trovata o già revisionata." }, 409);
+        const now = new Date().toISOString(), accountId = kycReviewMatch[1];
+        const result = await env.DB.batch([
+          env.DB.prepare("UPDATE nkg_kyc_requests SET status = ?, reviewed_at = ?, reviewed_by = ? WHERE account_id = ? AND status = 'pending'").bind(status, now, visitorId, accountId),
+          env.DB.prepare("DELETE FROM nkg_kyc_documents WHERE account_id = ? AND EXISTS (SELECT 1 FROM nkg_kyc_requests WHERE account_id = ? AND status = ? AND reviewed_at = ?)").bind(accountId, accountId, status, now),
+          env.DB.prepare("DELETE FROM nkg_kyc_details WHERE account_id = ? AND EXISTS (SELECT 1 FROM nkg_kyc_requests WHERE account_id = ? AND status = ? AND reviewed_at = ?)").bind(accountId, accountId, status, now),
+        ]);
+        if (!result?.[0]?.meta?.changes) return response({ error: "Richiesta non trovata o già revisionata." }, 409);
         return response({ ok: true, status });
       }
       if (path === "/api/admin/requests" && method === "GET") {
@@ -1096,11 +1133,41 @@ const worker = {
       return response(requestRow || { status: "none", created_at: null, reviewed_at: null });
     }
     if (path === "/api/kyc" && method === "POST") {
+      const contentLength = Number(request.headers.get("content-length") || 0);
+      if (contentLength > 1500000) return response({ error: "La richiesta supera il limite di dimensione." }, 413);
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Modulo KYC non valido." }, 400); }
+      if (!body || typeof body !== "object" || Array.isArray(body)) return response({ error: "Modulo KYC non valido." }, 400);
+      const firstName = String(body.firstName || "").trim(), lastName = String(body.lastName || "").trim();
+      const birthDate = String(body.birthDate || "").trim(), nationality = String(body.nationality || "").trim();
+      const documentNumber = String(body.documentNumber || "").trim(), documentType = String(body.documentType || "");
+      const allowedTypes = ["passport", "identity_card", "driving_license"];
+      const parsedBirth = new Date(birthDate + "T00:00:00.000Z");
+      if (firstName.length < 1 || firstName.length > 80 || lastName.length < 1 || lastName.length > 80 || nationality.length < 2 || nationality.length > 80 || documentNumber.length < 2 || documentNumber.length > 80 || !allowedTypes.includes(documentType) || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate) || Number.isNaN(parsedBirth.getTime()) || parsedBirth.toISOString().slice(0, 10) !== birthDate || parsedBirth.getTime() > Date.now()) return response({ error: "Controlla i dati inseriti nel modulo KYC." }, 400);
+      let photos;
+      try {
+        photos = { front: decodeKycImage(body.images?.front), back: decodeKycImage(body.images?.back), selfie: decodeKycImage(body.images?.selfie) };
+      } catch (error) { return response({ error: error.message || "Foto non valide." }, 400); }
       const now = new Date().toISOString();
-      const result = await env.DB.prepare("INSERT INTO nkg_kyc_requests (account_id, user_id, status, created_at, reviewed_at, reviewed_by) VALUES (?, ?, 'pending', ?, NULL, NULL) ON CONFLICT(account_id) DO UPDATE SET status = 'pending', created_at = excluded.created_at, reviewed_at = NULL, reviewed_by = NULL WHERE nkg_kyc_requests.user_id = excluded.user_id AND nkg_kyc_requests.status = 'rejected'").bind(account.account_id, account.user_id, now).run();
-      const requestRow = await env.DB.prepare("SELECT status, created_at, reviewed_at FROM nkg_kyc_requests WHERE account_id = ? AND user_id = ?").bind(account.account_id, account.user_id).first();
-      if (!result?.meta?.changes) return response({ error: requestRow?.status === "verified" ? "Account già verificato." : "Hai già una richiesta KYC in attesa.", ...requestRow }, 409);
-      return response({ ok: true, ...requestRow });
+      const claim = await env.DB.prepare("INSERT INTO nkg_kyc_requests (account_id, user_id, status, created_at, reviewed_at, reviewed_by) VALUES (?, ?, 'pending', ?, NULL, NULL) ON CONFLICT(account_id) DO UPDATE SET status = 'pending', created_at = excluded.created_at, reviewed_at = NULL, reviewed_by = NULL WHERE nkg_kyc_requests.user_id = excluded.user_id AND nkg_kyc_requests.status = 'rejected'").bind(account.account_id, account.user_id, now).run();
+      if (!claim?.meta?.changes) {
+        const current = await env.DB.prepare("SELECT status FROM nkg_kyc_requests WHERE account_id = ? AND user_id = ?").bind(account.account_id, account.user_id).first();
+        return response({ error: current?.status === "verified" ? "Account già verificato." : "Hai già una richiesta KYC in attesa.", status: current?.status || "none" }, 409);
+      }
+      const statements = [
+        env.DB.prepare("DELETE FROM nkg_kyc_documents WHERE account_id = ? AND user_id = ?").bind(account.account_id, account.user_id),
+        env.DB.prepare("DELETE FROM nkg_kyc_details WHERE account_id = ? AND user_id = ?").bind(account.account_id, account.user_id),
+        env.DB.prepare("INSERT INTO nkg_kyc_details (account_id, user_id, first_name, last_name, birth_date, nationality, document_type, document_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(account.account_id, account.user_id, firstName, lastName, birthDate, nationality, documentType, documentNumber),
+      ];
+      for (const [kind, bytes] of Object.entries(photos)) {
+        for (let offset = 0, chunkIndex = 0; offset < bytes.length; offset += 90 * 1024, chunkIndex++) statements.push(env.DB.prepare("INSERT INTO nkg_kyc_documents (account_id, user_id, document_kind, chunk_index, content) VALUES (?, ?, ?, ?, ?)").bind(account.account_id, account.user_id, kind, chunkIndex, bytes.slice(offset, Math.min(offset + 90 * 1024, bytes.length))));
+      }
+      try { await env.DB.batch(statements); }
+      catch (error) {
+        await env.DB.prepare("DELETE FROM nkg_kyc_requests WHERE account_id = ? AND user_id = ? AND status = 'pending' AND created_at = ?").bind(account.account_id, account.user_id, now).run();
+        throw error;
+      }
+      return response({ ok: true, status: "pending", created_at: now });
     }
     if (path === "/api/me" && method === "GET") return response(await accountView(env, account));
     if (path === "/api/support/messages" && method === "GET") {
@@ -1232,9 +1299,10 @@ const worker = {
     }
 
     if (path === "/api/notifications" && method === "GET") {
-      const [txRows, orderRows] = await Promise.all([
+      const [txRows, orderRows, kycRow] = await Promise.all([
         env.DB.prepare("SELECT t.id, t.kind, t.amount_cents, t.network, t.status, COALESCE(r.created_at, t.created_at) AS created_at FROM nkg_wallet_transactions t LEFT JOIN nkg_admin_reviews r ON r.transaction_id = t.id WHERE t.user_id = ? AND t.account_id = ? AND t.sandbox = 0 AND t.kind IN ('deposit','withdrawal','admin_adjustment','purchase_refund','withdrawal_refund','server_energy_refund') ORDER BY COALESCE(r.created_at, t.created_at) DESC LIMIT 60").bind(visitorId, account.account_id).all(),
         env.DB.prepare("SELECT o.id, o.server_id, o.status, COALESCE(ar.created_at, o.created_at) AS created_at, r.state AS runtime_state FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_admin_reviews ar ON ar.transaction_id = 'order:' || o.id WHERE o.user_id = ? AND o.account_id = ? AND o.sandbox = 0 ORDER BY COALESCE(ar.created_at, o.created_at) DESC LIMIT 50").bind(visitorId, account.account_id).all(),
+        env.DB.prepare("SELECT status, created_at, reviewed_at FROM nkg_kyc_requests WHERE user_id = ? AND account_id = ?").bind(visitorId, account.account_id).first(),
       ]);
       const notifications = [];
       for (const tx of txRows?.results || []) {
@@ -1262,6 +1330,17 @@ const worker = {
         else if (order.status === 'rejected') { title = 'Ordine server rifiutato'; message = 'La richiesta per ' + name + ' non è stata approvata. Il rimborso è stato registrato.'; level = 'error'; }
         else if (order.status === 'paused') { title = order.runtime_state === 'paused_balance' ? 'Server in pausa: saldo insufficiente' : 'Server in pausa'; message = order.runtime_state === 'paused_balance' ? 'Ricarica il saldo operativo per riprendere il servizio di ' + name + '.' : name + ' è temporaneamente in pausa.'; level = 'warning'; }
         if (title) notifications.push({ id: 'order:' + order.id + ':' + order.status + ':' + order.runtime_state, source: 'order', title, message, level, createdAt: order.created_at });
+      }
+      if (kycRow) {
+        const createdAt = kycRow.reviewed_at || kycRow.created_at;
+        const kycNotice = kycRow.status === "pending"
+          ? { title: "Richiesta KYC ricevuta", message: "La richiesta di verifica è in attesa di revisione.", level: "pending" }
+          : kycRow.status === "verified"
+            ? { title: "Verifica KYC completata", message: "La tua identità è stata verificata.", level: "success" }
+            : kycRow.status === "rejected"
+              ? { title: "Verifica KYC non approvata", message: "Puoi inviare una nuova richiesta di verifica.", level: "error" }
+              : null;
+        if (kycNotice) notifications.push({ id: "kyc:" + kycRow.status + ":" + createdAt, source: "kyc", ...kycNotice, createdAt });
       }
       notifications.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       return response({ notifications: notifications.slice(0, 80) });
