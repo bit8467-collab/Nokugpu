@@ -19,7 +19,7 @@ const CATALOG = [
 ];
 const SESSION_DAYS = 30;
 const PBKDF2_ROUNDS = 100000;
-export const schema = `CREATE TABLE IF NOT EXISTS nkg_auth_accounts (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_public_account_ids (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE, public_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_auth_accounts_owner_unique ON nkg_auth_accounts (user_id);\nCREATE TABLE IF NOT EXISTS nkg_account_settings (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, withdrawal_address TEXT NOT NULL DEFAULT '', withdrawal_network TEXT NOT NULL DEFAULT 'BNB', profile_image TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT 'it', updated_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_account_settings_user ON nkg_account_settings (user_id);\nCREATE TABLE IF NOT EXISTS nkg_auth_sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_auth_sessions_account ON nkg_auth_sessions (account_id, expires_at);\nCREATE TABLE IF NOT EXISTS nkg_support_messages (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, sender_role TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL, read_by_user INTEGER NOT NULL DEFAULT 0, read_by_admin INTEGER NOT NULL DEFAULT 0);\nCREATE INDEX IF NOT EXISTS nkg_support_messages_thread ON nkg_support_messages (account_id, created_at, id);\nCREATE INDEX IF NOT EXISTS nkg_support_messages_unread ON nkg_support_messages (account_id, sender_role, read_by_admin, created_at);\nCREATE TABLE IF NOT EXISTS nkg_admin_users (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_invite_codes (user_id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_referrals (invitee_user_id TEXT PRIMARY KEY, inviter_user_id TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_referrals_inviter ON nkg_referrals (inviter_user_id, created_at);\nCREATE TABLE IF NOT EXISTS nkg_account_servers (user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, account_id, server_id));\nCREATE INDEX IF NOT EXISTS nkg_account_servers_account ON nkg_account_servers (account_id, server_id);\nCREATE TABLE IF NOT EXISTS nkg_wallets (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, balance_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_wallet_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, network TEXT, reference TEXT, destination TEXT, status TEXT NOT NULL, sandbox INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_wallet_tx_owner ON nkg_wallet_transactions (user_id, created_at);\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_wallet_chain_ref ON nkg_wallet_transactions (network, reference) WHERE reference IS NOT NULL;\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_wallet_testcredit_once ON nkg_wallet_transactions (user_id, account_id, kind) WHERE kind = 'test_credit';\nCREATE TABLE IF NOT EXISTS nkg_managed_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, price_cents INTEGER NOT NULL, status TEXT NOT NULL, sandbox INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_managed_orders_owner ON nkg_managed_orders (user_id, created_at);\nDROP INDEX IF EXISTS nkg_managed_orders_one_open;\nCREATE INDEX IF NOT EXISTS nkg_managed_orders_owner_server ON nkg_managed_orders (user_id, account_id, server_id, created_at);\nCREATE TABLE IF NOT EXISTS nkg_test_yield_state (user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, principal_cents INTEGER NOT NULL, daily_rate_bps INTEGER NOT NULL, last_accrual_at TEXT NOT NULL, PRIMARY KEY (user_id, account_id, server_id));\nCREATE INDEX IF NOT EXISTS nkg_yield_account ON nkg_test_yield_state (user_id, account_id);
+export const schema = `CREATE TABLE IF NOT EXISTS nkg_auth_accounts (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_public_account_ids (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE, public_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_auth_accounts_owner_unique ON nkg_auth_accounts (user_id);\nCREATE TABLE IF NOT EXISTS nkg_account_settings (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, withdrawal_address TEXT NOT NULL DEFAULT '', withdrawal_network TEXT NOT NULL DEFAULT 'BNB', profile_image TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT 'it', updated_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_account_settings_user ON nkg_account_settings (user_id);\nCREATE TABLE IF NOT EXISTS nkg_auth_sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_auth_sessions_account ON nkg_auth_sessions (account_id, expires_at);\nCREATE TABLE IF NOT EXISTS nkg_webauthn_credentials (credential_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, public_key TEXT NOT NULL, sign_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_webauthn_credentials_account ON nkg_webauthn_credentials (account_id);\nCREATE TABLE IF NOT EXISTS nkg_webauthn_challenges (challenge TEXT PRIMARY KEY, account_id TEXT, purpose TEXT NOT NULL, expires_at TEXT NOT NULL, consumed INTEGER NOT NULL DEFAULT 0);\nCREATE INDEX IF NOT EXISTS nkg_webauthn_challenges_expiry ON nkg_webauthn_challenges (expires_at);\nCREATE TABLE IF NOT EXISTS nkg_support_messages (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, sender_role TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL, read_by_user INTEGER NOT NULL DEFAULT 0, read_by_admin INTEGER NOT NULL DEFAULT 0);\nCREATE INDEX IF NOT EXISTS nkg_support_messages_thread ON nkg_support_messages (account_id, created_at, id);\nCREATE INDEX IF NOT EXISTS nkg_support_messages_unread ON nkg_support_messages (account_id, sender_role, read_by_admin, created_at);\nCREATE TABLE IF NOT EXISTS nkg_admin_users (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_invite_codes (user_id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_referrals (invitee_user_id TEXT PRIMARY KEY, inviter_user_id TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_referrals_inviter ON nkg_referrals (inviter_user_id, created_at);\nCREATE TABLE IF NOT EXISTS nkg_account_servers (user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, account_id, server_id));\nCREATE INDEX IF NOT EXISTS nkg_account_servers_account ON nkg_account_servers (account_id, server_id);\nCREATE TABLE IF NOT EXISTS nkg_wallets (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, balance_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_wallet_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, network TEXT, reference TEXT, destination TEXT, status TEXT NOT NULL, sandbox INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_wallet_tx_owner ON nkg_wallet_transactions (user_id, created_at);\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_wallet_chain_ref ON nkg_wallet_transactions (network, reference) WHERE reference IS NOT NULL;\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_wallet_testcredit_once ON nkg_wallet_transactions (user_id, account_id, kind) WHERE kind = 'test_credit';\nCREATE TABLE IF NOT EXISTS nkg_managed_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, price_cents INTEGER NOT NULL, status TEXT NOT NULL, sandbox INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_managed_orders_owner ON nkg_managed_orders (user_id, created_at);\nDROP INDEX IF EXISTS nkg_managed_orders_one_open;\nCREATE INDEX IF NOT EXISTS nkg_managed_orders_owner_server ON nkg_managed_orders (user_id, account_id, server_id, created_at);\nCREATE TABLE IF NOT EXISTS nkg_test_yield_state (user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, principal_cents INTEGER NOT NULL, daily_rate_bps INTEGER NOT NULL, last_accrual_at TEXT NOT NULL, PRIMARY KEY (user_id, account_id, server_id));\nCREATE INDEX IF NOT EXISTS nkg_yield_account ON nkg_test_yield_state (user_id, account_id);
 CREATE INDEX IF NOT EXISTS nkg_wallet_tx_admin_queue ON nkg_wallet_transactions (kind, created_at);
 CREATE INDEX IF NOT EXISTS nkg_wallet_tx_status ON nkg_wallet_transactions (status, kind);
 CREATE TABLE IF NOT EXISTS nkg_admin_reviews (transaction_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, action TEXT NOT NULL, created_at TEXT NOT NULL, applied INTEGER NOT NULL DEFAULT 0);
@@ -83,6 +83,126 @@ function base64Url(bytes) {
 function decodeBase64Url(value) {
   const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - value.length % 4) % 4));
   return Uint8Array.from(binary, char => char.charCodeAt(0));
+}
+function webAuthnCborLength(bytes, additional, offset) {
+  if (additional < 24) return { value: additional, offset };
+  const size = additional === 24 ? 1 : additional === 25 ? 2 : additional === 26 ? 4 : additional === 27 ? 8 : 0;
+  if (!size || offset + size > bytes.length) throw new Error("CBOR non valido.");
+  let value = 0;
+  for (let i = 0; i < size; i++) value = value * 256 + bytes[offset + i];
+  if (!Number.isSafeInteger(value)) throw new Error("CBOR troppo grande.");
+  return { value, offset: offset + size };
+}
+function webAuthnDecodeCbor(bytes, offset = 0, depth = 0) {
+  if (depth > 12 || offset >= bytes.length) throw new Error("CBOR non valido.");
+  const initial = bytes[offset++], major = initial >> 5, additional = initial & 31;
+  const decodedLength = webAuthnCborLength(bytes, additional, offset), length = decodedLength.value;
+  offset = decodedLength.offset;
+  if (major === 0) return { value: length, offset };
+  if (major === 1) return { value: -1 - length, offset };
+  if (major === 2 || major === 3) {
+    const end = offset + length;
+    if (end > bytes.length) throw new Error("CBOR troncato.");
+    const value = major === 2 ? bytes.slice(offset, end) : new TextDecoder("utf-8", { fatal: true }).decode(bytes.slice(offset, end));
+    return { value, offset: end };
+  }
+  if (major === 4) {
+    if (length > 4096) throw new Error("CBOR troppo grande.");
+    const value = [];
+    for (let i = 0; i < length; i++) { const item = webAuthnDecodeCbor(bytes, offset, depth + 1); value.push(item.value); offset = item.offset; }
+    return { value, offset };
+  }
+  if (major === 5) {
+    if (length > 4096) throw new Error("CBOR troppo grande.");
+    const value = new Map();
+    for (let i = 0; i < length; i++) { const key = webAuthnDecodeCbor(bytes, offset, depth + 1); const item = webAuthnDecodeCbor(bytes, key.offset, depth + 1); value.set(key.value, item.value); offset = item.offset; }
+    return { value, offset };
+  }
+  if (major === 7 && additional === 20) return { value: false, offset };
+  if (major === 7 && additional === 21) return { value: true, offset };
+  if (major === 7 && additional === 22) return { value: null, offset };
+  throw new Error("Formato WebAuthn non supportato.");
+}
+function webAuthnEqualBytes(left, right) {
+  if (!left || !right || left.length !== right.length) return false;
+  let different = 0;
+  for (let i = 0; i < left.length; i++) different |= left[i] ^ right[i];
+  return different === 0;
+}
+function webAuthnJoinBytes(left, right) {
+  const joined = new Uint8Array(left.length + right.length);
+  joined.set(left); joined.set(right, left.length);
+  return joined;
+}
+function webAuthnSite(request) {
+  const url = new URL(request.url);
+  if (url.protocol !== "https:" && url.hostname !== "localhost") throw new Error("L'accesso biometrico richiede HTTPS.");
+  return { origin: url.origin, rpId: url.hostname };
+}
+async function webAuthnStartChallenge(env, accountId, purpose) {
+  const now = new Date().toISOString();
+  await env.DB.prepare("DELETE FROM nkg_webauthn_challenges WHERE expires_at <= ?").bind(now).run();
+  const challenge = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const expires = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+  await env.DB.prepare("INSERT INTO nkg_webauthn_challenges (challenge, account_id, purpose, expires_at) VALUES (?, ?, ?, ?)").bind(challenge, accountId, purpose, expires).run();
+  return challenge;
+}
+async function webAuthnConsumeChallenge(env, challenge, purpose, accountId) {
+  const result = await env.DB.prepare("UPDATE nkg_webauthn_challenges SET consumed = 1 WHERE challenge = ? AND purpose = ? AND account_id IS ? AND expires_at > ? AND consumed = 0")
+    .bind(challenge, purpose, accountId, new Date().toISOString()).run();
+  return Number(result?.meta?.changes || 0) === 1;
+}
+async function webAuthnClientData(encoded, expectedType, expectedOrigin) {
+  if (typeof encoded !== "string" || encoded.length > 12000) throw new Error("Dati WebAuthn non validi.");
+  const bytes = decodeBase64Url(encoded);
+  const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  if (data.type !== expectedType || data.origin !== expectedOrigin || data.crossOrigin === true || typeof data.challenge !== "string" || decodeBase64Url(data.challenge).length !== 32) throw new Error("Origine o challenge WebAuthn non validi.");
+  return { challenge: data.challenge, hash: new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)) };
+}
+async function webAuthnAuthenticatorData(encoded, rpId) {
+  const data = typeof encoded === "string" ? decodeBase64Url(encoded) : encoded;
+  if (!(data instanceof Uint8Array) || data.length < 37) throw new Error("Dati autenticatore incompleti.");
+  const expected = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rpId)));
+  if (!webAuthnEqualBytes(data.slice(0, 32), expected)) throw new Error("Dominio WebAuthn non valido.");
+  const flags = data[32];
+  if (!(flags & 1) || !(flags & 4)) throw new Error("Verifica utente non completata.");
+  return { data, flags, signCount: new DataView(data.buffer, data.byteOffset + 33, 4).getUint32(0) };
+}
+function webAuthnDerToRaw(signature) {
+  if (signature.length === 64) return signature;
+  let offset = 0;
+  const readLength = () => {
+    if (offset >= signature.length) throw new Error("Firma WebAuthn non valida.");
+    let length = signature[offset++];
+    if (length & 128) { const count = length & 127; if (!count || count > 2 || offset + count > signature.length) throw new Error("Firma WebAuthn non valida."); length = 0; for (let i = 0; i < count; i++) length = length * 256 + signature[offset++]; }
+    return length;
+  };
+  if (signature[offset++] !== 0x30) throw new Error("Firma WebAuthn non valida.");
+  const sequenceLength = readLength();
+  if (offset + sequenceLength !== signature.length) throw new Error("Firma WebAuthn non valida.");
+  const readInteger = () => {
+    if (signature[offset++] !== 0x02) throw new Error("Firma WebAuthn non valida.");
+    const length = readLength();
+    if (!length || offset + length > signature.length) throw new Error("Firma WebAuthn non valida.");
+    let value = signature.slice(offset, offset + length); offset += length;
+    while (value.length > 32 && value[0] === 0) value = value.slice(1);
+    if (value.length > 32) throw new Error("Firma WebAuthn non valida.");
+    const padded = new Uint8Array(32); padded.set(value, 32 - value.length); return padded;
+  };
+  const r = readInteger(), s = readInteger();
+  if (offset !== signature.length) throw new Error("Firma WebAuthn non valida.");
+  return webAuthnJoinBytes(r, s);
+}
+function webAuthnCoseJwk(authenticatorData, rawCredentialId) {
+  const data = authenticatorData;
+  if (!(data[32] & 0x40) || data.length < 55) throw new Error("Registrazione WebAuthn incompleta.");
+  const idLength = (data[53] << 8) | data[54], idStart = 55, keyStart = idStart + idLength;
+  if (!idLength || idLength > 1024 || keyStart >= data.length || !webAuthnEqualBytes(data.slice(idStart, keyStart), rawCredentialId)) throw new Error("ID credenziale WebAuthn non valido.");
+  const decoded = webAuthnDecodeCbor(data, keyStart).value;
+  if (!(decoded instanceof Map) || decoded.get(1) !== 2 || decoded.get(3) !== -7 || decoded.get(-1) !== 1) throw new Error("Chiave biometrica non supportata.");
+  const x = decoded.get(-2), y = decoded.get(-3);
+  if (!(x instanceof Uint8Array) || !(y instanceof Uint8Array) || x.length !== 32 || y.length !== 32) throw new Error("Chiave biometrica non valida.");
+  return { kty: "EC", crv: "P-256", x: base64Url(x), y: base64Url(y), ext: true };
 }
 async function signAdminToken(username, secret) {
   const payload = base64Url(new TextEncoder().encode(JSON.stringify({ sub: username.toLowerCase(), exp: Date.now() + 8 * 60 * 60 * 1000 })));
@@ -669,6 +789,105 @@ const worker = {
       if (path === "/api/admin/rentals" && method === "POST") return response({ error: "I guadagni vengono accreditati automaticamente durante il funzionamento del server." }, 410);
 
       return response({ error: "Endpoint amministrativo non trovato." }, 404);
+    }
+
+    if (path === "/api/auth/webauthn/register-options" && method === "POST") {
+      const account = await authorizedAccount(request, env);
+      if (!account) return response({ error: "Accedi prima con Google o password per attivare l'accesso biometrico." }, 401);
+      try {
+        const { rpId } = webAuthnSite(request);
+        const challenge = await webAuthnStartChallenge(env, account.account_id, "register");
+        const existing = await env.DB.prepare("SELECT credential_id FROM nkg_webauthn_credentials WHERE account_id = ? LIMIT 20").bind(account.account_id).all();
+        return response({ publicKey: {
+          challenge,
+          rp: { id: rpId, name: "Nukogpu" },
+          user: { id: base64Url(new TextEncoder().encode(account.account_id)), name: account.email, displayName: account.display_name },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          timeout: 60000,
+          attestation: "none",
+          authenticatorSelection: { authenticatorAttachment: "platform", residentKey: "required", requireResidentKey: true, userVerification: "required" },
+          excludeCredentials: (existing.results || []).map(item => ({ type: "public-key", id: item.credential_id }))
+        } });
+      } catch { return response({ error: "Impossibile avviare l'accesso biometrico. Verifica la connessione HTTPS." }, 400); }
+    }
+
+    if (path === "/api/auth/webauthn/register" && method === "POST") {
+      const account = await authorizedAccount(request, env);
+      if (!account) return response({ error: "La sessione è scaduta. Accedi di nuovo." }, 401);
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Risposta biometrica non valida." }, 400); }
+      try {
+        const { origin, rpId } = webAuthnSite(request);
+        const assertion = body?.response || {};
+        if (body?.type !== "public-key" || typeof body.rawId !== "string" || body.rawId.length > 1400 || typeof assertion.clientDataJSON !== "string" || typeof assertion.attestationObject !== "string" || assertion.attestationObject.length > 24000) return response({ error: "Risposta biometrica non valida." }, 400);
+        const rawId = decodeBase64Url(body.rawId);
+        if (rawId.length < 16 || rawId.length > 1024 || body.id !== base64Url(rawId)) return response({ error: "ID credenziale non valido." }, 400);
+        const client = await webAuthnClientData(assertion.clientDataJSON, "webauthn.create", origin);
+        const pending = await env.DB.prepare("SELECT challenge FROM nkg_webauthn_challenges WHERE challenge = ? AND purpose = 'register' AND account_id = ? AND expires_at > ? AND consumed = 0")
+          .bind(client.challenge, account.account_id, new Date().toISOString()).first();
+        if (!pending) return response({ error: "Richiesta scaduta. Riprova ad attivare la biometria." }, 401);
+        const attestationBytes = decodeBase64Url(assertion.attestationObject);
+        if (attestationBytes.length > 18000) return response({ error: "Risposta biometrica troppo grande." }, 400);
+        const attestation = webAuthnDecodeCbor(attestationBytes).value;
+        if (!(attestation instanceof Map) || attestation.get("fmt") !== "none" || !(attestation.get("attStmt") instanceof Map) || attestation.get("attStmt").size !== 0 || !(attestation.get("authData") instanceof Uint8Array)) return response({ error: "Formato di registrazione biometrica non supportato." }, 400);
+        const auth = await webAuthnAuthenticatorData(attestation.get("authData"), rpId);
+        const publicJwk = webAuthnCoseJwk(auth.data, rawId);
+        await crypto.subtle.importKey("jwk", publicJwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+        if (!await webAuthnConsumeChallenge(env, client.challenge, "register", account.account_id)) return response({ error: "Richiesta già usata o scaduta. Riprova." }, 409);
+        try {
+          await env.DB.prepare("INSERT INTO nkg_webauthn_credentials (credential_id, user_id, account_id, public_key, sign_count, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+            .bind(body.id, account.user_id, account.account_id, JSON.stringify(publicJwk), auth.signCount, new Date().toISOString()).run();
+        } catch (error) {
+          if (String(error?.message || error).toLowerCase().includes("unique")) return response({ error: "Questa chiave biometrica è già registrata." }, 409);
+          throw error;
+        }
+        return response({ ok: true });
+      } catch { return response({ error: "Registrazione biometrica non riuscita. Riprova." }, 400); }
+    }
+
+    if (path === "/api/auth/webauthn/login-options" && method === "POST") {
+      try {
+        const available = await env.DB.prepare("SELECT credential_id FROM nkg_webauthn_credentials LIMIT 1").first();
+        if (!available) return response({ error: "Nessun accesso biometrico registrato. Accedi con Google e attivalo nelle impostazioni." }, 404);
+        const { rpId } = webAuthnSite(request);
+        const challenge = await webAuthnStartChallenge(env, null, "login");
+        return response({ publicKey: { challenge, rpId, timeout: 60000, userVerification: "required" } });
+      } catch { return response({ error: "Accesso biometrico non disponibile. Verifica la connessione HTTPS." }, 400); }
+    }
+
+    if (path === "/api/auth/webauthn/login" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Risposta biometrica non valida." }, 400); }
+      try {
+        const { origin, rpId } = webAuthnSite(request);
+        const assertion = body?.response || {};
+        if (body?.type !== "public-key" || typeof body.rawId !== "string" || body.rawId.length > 1400 || typeof assertion.clientDataJSON !== "string" || typeof assertion.authenticatorData !== "string" || typeof assertion.signature !== "string") return response({ error: "Risposta biometrica non valida." }, 400);
+        const rawId = decodeBase64Url(body.rawId);
+        if (rawId.length < 16 || rawId.length > 1024 || body.id !== base64Url(rawId)) return response({ error: "Credenziale biometrica non valida." }, 401);
+        const client = await webAuthnClientData(assertion.clientDataJSON, "webauthn.get", origin);
+        const pending = await env.DB.prepare("SELECT challenge FROM nkg_webauthn_challenges WHERE challenge = ? AND purpose = 'login' AND account_id IS NULL AND expires_at > ? AND consumed = 0")
+          .bind(client.challenge, new Date().toISOString()).first();
+        if (!pending) return response({ error: "Accesso scaduto o già usato. Riprova." }, 401);
+        const credential = await env.DB.prepare("SELECT credential_id, user_id, account_id, public_key, sign_count FROM nkg_webauthn_credentials WHERE credential_id = ?").bind(body.id).first();
+        if (!credential) return response({ error: "Credenziale biometrica non riconosciuta." }, 401);
+        const account = await env.DB.prepare("SELECT account_id, user_id, email, display_name, created_at FROM nkg_auth_accounts WHERE account_id = ? AND user_id = ?").bind(credential.account_id, credential.user_id).first();
+        if (!account) return response({ error: "Account non disponibile." }, 401);
+        if (assertion.userHandle) {
+          const userHandle = decodeBase64Url(assertion.userHandle);
+          if (!webAuthnEqualBytes(userHandle, new TextEncoder().encode(account.account_id))) return response({ error: "Account biometrico non corrispondente." }, 401);
+        }
+        const auth = await webAuthnAuthenticatorData(assertion.authenticatorData, rpId);
+        if (credential.sign_count > 0 && auth.signCount > 0 && auth.signCount <= credential.sign_count) return response({ error: "Verifica biometrica non valida. Usa un altro metodo di accesso." }, 401);
+        const signatureBytes = decodeBase64Url(assertion.signature);
+        if (signatureBytes.length > 1024) return response({ error: "Firma biometrica non valida." }, 401);
+        const key = await crypto.subtle.importKey("jwk", JSON.parse(credential.public_key), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+        const verified = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, webAuthnDerToRaw(signatureBytes), webAuthnJoinBytes(auth.data, client.hash));
+        if (!verified) return response({ error: "Verifica biometrica non riuscita." }, 401);
+        if (!await webAuthnConsumeChallenge(env, client.challenge, "login", null)) return response({ error: "Accesso già usato o scaduto. Riprova." }, 401);
+        await env.DB.prepare("UPDATE nkg_webauthn_credentials SET sign_count = MAX(sign_count, ?) WHERE credential_id = ?").bind(auth.signCount, body.id).run();
+        const session = await issueSession(env, account.account_id, account.user_id);
+        return response({ ...session, user: await accountView(env, account) });
+      } catch { return response({ error: "Accesso biometrico non riuscito. Riprova con Google o password." }, 401); }
     }
 
     if (path === "/api/auth/google" && method === "POST") {
