@@ -5,7 +5,7 @@ const CATALOG = [
   { id: "rtx-3070", name: "RTX 3070", region: "Tokyo, Giappone", vram: "8 GB VRAM", cpu: "12 vCPU", tier: "Entry", priceCents: 14000, group: "entry", dailyRateBps: 30 },
   { id: "rtx-3080", name: "RTX 3080", region: "Montréal, Canada", vram: "10 GB VRAM", cpu: "16 vCPU", tier: "Entry", priceCents: 20000, group: "entry", dailyRateBps: 30 },
   { id: "rtx-3090", name: "RTX 3090", region: "Londra, Regno Unito", vram: "24 GB VRAM", cpu: "16 vCPU", tier: "Pro", priceCents: 30000, group: "pro", dailyRateBps: 94 },
-  { id: "rtx-4090", name: "RTX 4090", region: "Seoul, Corea del Sud", vram: "24 GB VRAM", cpu: "24 vCPU", tier: "Pro", priceCents: 50000, group: "pro", dailyRateBps: 94 },
+  { id: "rtx-4090", name: "Intel Gaudi 3", region: "Seoul, Corea del Sud", vram: "128 GB HBM2e", cpu: "24 vCPU", tier: "Pro", priceCents: 50000, group: "pro", dailyRateBps: 94 },
   { id: "rtx-a6000", name: "RTX A6000", region: "Francoforte, Germania", vram: "48 GB VRAM", cpu: "24 vCPU", tier: "Pro", priceCents: 75000, group: "pro", dailyRateBps: 94 },
   { id: "a100-40", name: "NVIDIA A100 40GB", region: "Francoforte, Germania", vram: "40 GB VRAM", cpu: "32 vCPU", tier: "Pro", priceCents: 100000, group: "pro", dailyRateBps: 94 },
   { id: "a100-80-flex", name: "NVIDIA A100 80GB Flex", region: "Francoforte, Germania", vram: "80 GB VRAM", cpu: "32 vCPU", tier: "Studio", priceCents: 150000, group: "enterprise", dailyRateBps: 120 },
@@ -46,7 +46,10 @@ CREATE TABLE IF NOT EXISTS nkg_token_transactions (id TEXT PRIMARY KEY, user_id 
 CREATE INDEX IF NOT EXISTS nkg_token_transactions_owner ON nkg_token_transactions (user_id, created_at);
 CREATE TABLE IF NOT EXISTS nkg_daily_checkins (user_id TEXT NOT NULL, account_id TEXT NOT NULL, checkin_date TEXT NOT NULL, tokens INTEGER NOT NULL DEFAULT 1, rewarded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, PRIMARY KEY (user_id, checkin_date));
 CREATE TABLE IF NOT EXISTS nkg_referral_rewards (deposit_id TEXT NOT NULL, user_id TEXT NOT NULL, account_id TEXT NOT NULL, invitee_user_id TEXT NOT NULL, tier INTEGER NOT NULL, token_amount INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (deposit_id, user_id));
-CREATE INDEX IF NOT EXISTS nkg_referral_rewards_owner ON nkg_referral_rewards (user_id, tier);`;
+CREATE INDEX IF NOT EXISTS nkg_referral_rewards_owner ON nkg_referral_rewards (user_id, tier);
+CREATE TABLE IF NOT EXISTS nkg_kyc_requests (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, reviewed_at TEXT, reviewed_by TEXT);
+CREATE INDEX IF NOT EXISTS nkg_kyc_requests_status_created ON nkg_kyc_requests (status, created_at);
+CREATE INDEX IF NOT EXISTS nkg_kyc_requests_user ON nkg_kyc_requests (user_id, account_id);`;
 
 function hex(bytes) { return Array.from(bytes).map(value => value.toString(16).padStart(2, "0")).join(""); }
 function unhex(value) { return new Uint8Array((value.match(/.{2}/g) || []).map(pair => parseInt(pair, 16))); }
@@ -642,6 +645,21 @@ const worker = {
         return response({ ok: true, balanceCents });
       }
 
+      if (path === "/api/admin/kyc" && method === "GET") {
+        const { results } = await env.DB.prepare("SELECT k.account_id, k.user_id, a.email, a.display_name, k.status, k.created_at, k.reviewed_at FROM nkg_kyc_requests k LEFT JOIN nkg_auth_accounts a ON a.account_id = k.account_id ORDER BY CASE WHEN k.status = 'pending' THEN 0 ELSE 1 END, k.created_at DESC LIMIT 200").all();
+        return response(results || []);
+      }
+      const kycReviewMatch = path.match(/^\/api\/admin\/kyc\/([a-f0-9-]{36})$/i);
+      if (kycReviewMatch && method === "PATCH") {
+        let body;
+        try { body = await request.json(); } catch { return response({ error: "Decisione non valida." }, 400); }
+        const action = String(body.action || ""), status = action === "verify" ? "verified" : action === "reject" ? "rejected" : "";
+        if (!status) return response({ error: "Decisione KYC non valida." }, 400);
+        const now = new Date().toISOString();
+        const result = await env.DB.prepare("UPDATE nkg_kyc_requests SET status = ?, reviewed_at = ?, reviewed_by = ? WHERE account_id = ? AND status = 'pending'").bind(status, now, visitorId, kycReviewMatch[1]).run();
+        if (!result?.meta?.changes) return response({ error: "Richiesta non trovata o già revisionata." }, 409);
+        return response({ ok: true, status });
+      }
       if (path === "/api/admin/requests" && method === "GET") {
         const kind = url.searchParams.get("kind");
         if (!["deposit", "withdrawal"].includes(kind)) return response({ error: "Tipo di richiesta non valido." }, 400);
@@ -1073,6 +1091,17 @@ const worker = {
       return response({ ok: true, user: await accountView(env, account) });
     }
 
+    if (path === "/api/kyc" && method === "GET") {
+      const requestRow = await env.DB.prepare("SELECT status, created_at, reviewed_at FROM nkg_kyc_requests WHERE account_id = ? AND user_id = ?").bind(account.account_id, account.user_id).first();
+      return response(requestRow || { status: "none", created_at: null, reviewed_at: null });
+    }
+    if (path === "/api/kyc" && method === "POST") {
+      const now = new Date().toISOString();
+      const result = await env.DB.prepare("INSERT INTO nkg_kyc_requests (account_id, user_id, status, created_at, reviewed_at, reviewed_by) VALUES (?, ?, 'pending', ?, NULL, NULL) ON CONFLICT(account_id) DO UPDATE SET status = 'pending', created_at = excluded.created_at, reviewed_at = NULL, reviewed_by = NULL WHERE nkg_kyc_requests.user_id = excluded.user_id AND nkg_kyc_requests.status = 'rejected'").bind(account.account_id, account.user_id, now).run();
+      const requestRow = await env.DB.prepare("SELECT status, created_at, reviewed_at FROM nkg_kyc_requests WHERE account_id = ? AND user_id = ?").bind(account.account_id, account.user_id).first();
+      if (!result?.meta?.changes) return response({ error: requestRow?.status === "verified" ? "Account già verificato." : "Hai già una richiesta KYC in attesa.", ...requestRow }, 409);
+      return response({ ok: true, ...requestRow });
+    }
     if (path === "/api/me" && method === "GET") return response(await accountView(env, account));
     if (path === "/api/support/messages" && method === "GET") {
       const { results } = await env.DB.prepare("SELECT id, sender_role, message, created_at FROM nkg_support_messages WHERE user_id = ? AND account_id = ? ORDER BY created_at DESC, id DESC LIMIT 100").bind(account.user_id, account.account_id).all();
