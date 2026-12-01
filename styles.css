@@ -922,4 +922,26 @@ html,body{background:#f5f7fb}
 .kyc-review-details{margin-top:22px;padding:17px;border:1px solid #e8edf4;border-radius:14px;background:#fff}.kyc-review-data{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 14px}.kyc-review-data p{min-width:0;display:grid;gap:4px;margin:0;padding:8px 0}.kyc-review-data small{color:#9298a6;font-size:9px}.kyc-review-data strong{color:#30394c;font-size:12px;overflow-wrap:anywhere}.kyc-review-photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0 18px}.kyc-review-photos figure{min-width:0;margin:0;padding:8px;background:#f6f7fa;border-radius:10px}.kyc-review-photos img{display:block;width:100%;height:220px;object-fit:contain;background:#fff;border-radius:6px}.kyc-review-photos figcaption{padding:6px 2px 0;color:#697386;font-size:10px;font-weight:600}
 @media(max-width:620px){.kyc-fullscreen{padding-left:14px;padding-right:14px}.kyc-form-wrap{margin-top:15px;padding:17px 14px}.kyc-fields{grid-template-columns:1fr;gap:0}.kyc-photo-fields{grid-template-columns:1fr}.kyc-photo-field{grid-template-columns:1fr}.kyc-review-data{grid-template-columns:1fr 1fr}.kyc-review-photos{grid-template-columns:1fr}.kyc-review-photos img{height:260px}}
 
+/* Camera choices for private KYC document uploads */
+.kyc-camera-button{min-height:36px;padding:8px 10px;border:1px solid #dce5f3;border-radius:9px;background:linear-gradient(145deg,#fff,#f2f6fc);color:#344a70;font:700 11px 'DM Sans',sans-serif;cursor:pointer}
+.kyc-camera-button:hover{border-color:#afc2ed;background:#eaf0fd;color:#244c9b}.kyc-camera-button:focus-visible{outline:3px solid #8eafff;outline-offset:2px}.kyc-photo-field .kyc-photo-selected{color:#426ef0;font-weight:700;overflow-wrap:anywhere}.kyc-photo-field .kyc-photo-selected:empty{display:none}
+
+/* Keep catalogue details consistent with the platform's light surfaces */
+.app-shell .server-detail-page{min-height:calc(100dvh - 140px);background:transparent!important;background-image:none!important;color:#27334c}
+.server-detail-page .page-intro h1{color:#202a42}.server-detail-page .page-intro p,.server-detail-page .page-intro .section-eyebrow{color:#7388a3}
+.app-shell .server-detail-page .subpage-back{border-color:#dce5f3;background:linear-gradient(145deg,#fff,#f2f6fc);color:#344a70;box-shadow:0 5px 13px #223b6414,inset 0 1px #fff}
+.app-shell .server-detail-page .subpage-back svg{background:#e8efff;color:#426ef0}.app-shell .server-detail-page .subpage-back:hover{border-color:#afc2ed;background:linear-gradient(145deg,#fff,#eaf0fd);color:#244c9b}
+.app-shell .server-detail-page .server-detail-hero{background:linear-gradient(145deg,#fff,#f6f8fc);border:1px solid #e7ebf3;box-shadow:0 8px 22px #2638580a;backdrop-filter:none}
+.server-detail-page .server-detail-hero h2{color:#29334a}.server-detail-page .server-detail-hero p,.server-detail-page .server-detail-hero .section-eyebrow{color:#7f8ba0}
+.app-shell .server-detail-page .server-detail-specs article{background:#fff;border:1px solid #e7ebf3;border-radius:12px;box-shadow:0 5px 16px #26385808;backdrop-filter:none}
+.server-detail-page .server-detail-specs article span{color:#858fa1}.server-detail-page .server-detail-specs article strong{color:#3d485e}
+.app-shell .server-detail-page .server-detail-specs .server-detail-price{background:linear-gradient(145deg,#fff,#f0f4fc);border-color:#dce5f3}
+.server-detail-page .server-detail-specs .server-detail-price span{color:#74829a}.server-detail-page .server-detail-specs .server-detail-price strong{color:#27334c}
+.app-shell .server-detail-page .server-purchase-modes .purchase-mode{background:linear-gradient(145deg,#fff,#f8f9fc);border-color:#e2e7ef;color:#344057;backdrop-filter:none}
+.server-detail-page .server-purchase-modes .purchase-mode strong{color:#344057}.server-detail-page .server-purchase-modes .purchase-mode span{color:#858fa1}
+.app-shell .server-detail-page .server-purchase-modes .purchase-mode.selected{background:#edf2ff;border-color:#8ea8ed;box-shadow:0 0 0 1px #8ea8ed}
+.app-shell .server-detail-page .server-purchase-modes .purchase-mode:hover{background:#f2f5fc;border-color:#c7d4ed;box-shadow:0 5px 15px #26385810}
+.server-detail-page .server-purchase-modes .purchase-mode:focus-visible{outline:3px solid #8eafff;outline-offset:2px}
+.server-detail-page .server-detail-balance{color:#858fa1}.server-detail-page .server-detail-balance strong{color:#59657b}
+
 
