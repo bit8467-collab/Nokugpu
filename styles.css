@@ -676,14 +676,20 @@ html,body{background:#f5f7fb}
 @media(max-width:420px){.home-gpu-scene,.home-gpu-photo{min-height:190px}.home-gpu-center{width:92px;height:92px;border-radius:22px}.home-gpu-caption{left:12px;bottom:11px;font-size:7px}.server-tier .server-list{padding:8px 7px 10px}}
 @media(prefers-reduced-motion:reduce){.gpu-energy-flow,.date-chip.token-toggle,.date-chip.token-toggle:before,.token-card.energy-active:after,.token-card.energy-active .token-checkin-button{animation:none!important}.home-gpu-photo,.home-gpu-center,.server-tier,.server-tier-heading,.server-tier-toggle,.server-card-inspectable,.server-card-inspectable .gpu-tile,.date-chip.token-toggle{transition:none!important}}
 
-/* Extra comparison information on every catalog server card. */
-.server-list .catalog-card-fit{display:grid;gap:4px;margin:0 0 8px;padding:8px 8px 9px;border:1px solid #dae8f5;border-radius:9px;background:linear-gradient(135deg,#f7fbff,#edf5fc);}
-.catalog-card-fit>span{color:#77879b;font-size:7px;font-weight:800;letter-spacing:.85px;text-transform:uppercase;}
-.catalog-card-fit>strong{color:#30435e;font-size:9px;font-weight:650;line-height:1.35;overflow-wrap:anywhere;}
-.server-list .price{display:grid;gap:2px;white-space:normal;}
-.server-list .price .catalog-price-kind{color:#8a94a5;font-size:7px;font-weight:700;text-transform:uppercase;letter-spacing:.55px;}
-.server-list .price .catalog-rental-rate{color:#69768b;font-size:8px;line-height:1.25;white-space:normal;}
-.catalog-rental-rate b{color:#287c70;font-size:9px;font-weight:750;}
-@media(max-width:380px){.server-list .catalog-card-fit{padding:7px 6px}.catalog-card-fit>strong{font-size:8px}.server-list .price .catalog-rental-rate{font-size:7px}.catalog-rental-rate b{font-size:8px}}
+/* Financial details shown inside each opened server detail view. */
+.server-economics{margin:0 0 14px;padding:15px;border:1px solid #dbe6f2;border-radius:15px;background:linear-gradient(145deg,#f7faff,#edf3fa);box-shadow:0 8px 20px #2638580b;}
+.server-economics h2{margin:0 0 11px;color:#26344d;font:750 14px/1.25 'Manrope',sans-serif;}
+.server-economics-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.server-economics-grid article{display:grid;align-content:start;gap:6px;min-width:0;padding:11px;border:1px solid #e0e8f2;border-radius:11px;background:#fff;}
+.server-economics-grid article>span{color:#7f8b9e;font-size:9px;font-weight:650;}
+.server-economics-grid article>strong{color:#247966;font:750 16px/1.2 'Manrope',sans-serif;overflow-wrap:anywhere;}
+.server-economics-grid article>small{color:#929bad;font-size:8px;line-height:1.45;}
+.server-economics-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:10px 1px;border-bottom:1px solid #e1e8f0;color:#748197;font-size:9px;line-height:1.4;}
+.server-economics-row strong{flex:none;color:#364865;font-size:10px;text-align:right;}
+.server-economics-repairs{display:grid;gap:5px;margin-top:11px;padding:10px 11px;border:1px solid #ebe2cf;border-radius:10px;background:#fffcf5;}
+.server-economics-repairs strong{color:#786743;font-size:9px;}
+.server-economics-repairs span{color:#8b8069;font-size:9px;line-height:1.45;}
+.server-economics>p{margin:9px 1px 0;color:#969eab;font-size:8px;line-height:1.5;}
+@media(max-width:380px){.server-economics{padding:12px}.server-economics-grid{gap:6px}.server-economics-grid article{padding:9px}.server-economics-grid article>strong{font-size:14px}}
 
 

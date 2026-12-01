@@ -996,13 +996,22 @@ const worker = {
     }
 
     if (path === "/api/servers" && method === "GET") {
-      const [saved, yieldRows] = await Promise.all([
+      const [saved, yieldRows, splitRows, legacySplit, rateRows] = await Promise.all([
         env.DB.prepare("SELECT server_id, MAX(created_at) AS created_at FROM nkg_managed_orders WHERE account_id = ? AND sandbox = 0 AND status != 'rejected' GROUP BY server_id ORDER BY created_at DESC LIMIT 50").bind(account.account_id).all(),
         env.DB.prepare("SELECT tier, daily_rate_bps FROM nkg_daily_yield_rates").all(),
+        env.DB.prepare("SELECT config_id, earnings_bps, energy_bps FROM nkg_yield_split_config WHERE config_id IN ('entry','pro','enterprise')").all(),
+        env.DB.prepare("SELECT earnings_bps, energy_bps FROM nkg_yield_split_config WHERE config_id = ?").bind("global").first(),
+        env.DB.prepare("SELECT r.server_id, r.hourly_cents, p.hourly_units FROM nkg_operating_rates r LEFT JOIN nkg_operating_rate_precision p ON p.server_id = r.server_id").all(),
       ]);
       const owned = new Map((saved.results || []).map(row => [row.server_id, row.created_at]));
       const yields = Object.fromEntries((yieldRows?.results || []).map(row => [row.tier, Number(row.daily_rate_bps)]));
-      return response(CATALOG.map(node => ({ ...node, dailyRateBps: yields[node.group] ?? node.dailyRateBps, saved: owned.has(node.id), savedAt: owned.get(node.id) || null })));
+      const splits = Object.fromEntries((splitRows?.results || []).map(row => [row.config_id, { earnings: Number(row.earnings_bps), energy: Number(row.energy_bps) }]));
+      const legacyEarnings = Number(legacySplit?.earnings_bps ?? 7000), legacyEnergy = Number(legacySplit?.energy_bps ?? 3000);
+      const rates = new Map((rateRows?.results || []).map(row => [row.server_id, row]));
+      return response(CATALOG.map(node => {
+        const rate = rates.get(node.id), hourlyUnits = resolveHourlyRateUnits(rate);
+        return { ...node, dailyRateBps: yields[node.group] ?? node.dailyRateBps, earningsShareBps: splits[node.group]?.earnings ?? legacyEarnings, energyShareBps: splits[node.group]?.energy ?? legacyEnergy, hourlyUsdt: hourlyUnits ? formatHourlyRate(hourlyUnits) : null, saved: owned.has(node.id), savedAt: owned.get(node.id) || null };
+      }));
     }
 
     if (path === "/api/servers/mine" && method === "GET") {
