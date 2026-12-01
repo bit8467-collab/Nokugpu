@@ -500,17 +500,20 @@ const worker = {
 
       if (path === "/api/admin/summary" && method === "GET") {
         await billAllActiveServers(env);
-        const [accounts, orders, pendingOrders, activeServers, deposits, withdrawals, yieldTotal, recent] = await Promise.all([
+        const [accounts, orders, pendingOrders, activeServers, pausedServers, deposits, withdrawals, yieldTotal, recent, pendingKyc, unreadSupport] = await Promise.all([
           env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_auth_accounts").first(),
           env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_managed_orders WHERE status IN ('pending_admin','active','paused')").first(),
           env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_managed_orders WHERE status = 'pending_admin'").first(),
           env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_managed_orders WHERE status = 'active'").first(),
-          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_wallet_transactions WHERE kind = 'deposit' AND status = 'pending_verification' AND sandbox = 0").first(),
-          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_wallet_transactions WHERE kind = 'withdrawal' AND status = 'pending_review' AND sandbox = 0").first(),
+          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_managed_orders WHERE status = 'paused'").first(),
+          env.DB.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents),0) AS total_cents FROM nkg_wallet_transactions WHERE kind = 'deposit' AND status = 'pending_verification' AND sandbox = 0").first(),
+          env.DB.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents),0) AS total_cents FROM nkg_wallet_transactions WHERE kind = 'withdrawal' AND status = 'pending_review' AND sandbox = 0").first(),
           env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS total FROM nkg_wallet_transactions WHERE kind = 'server_yield' AND status = 'settled'").first(),
-          env.DB.prepare("SELECT id, kind, amount_cents, network, reference, destination, status, created_at FROM nkg_wallet_transactions WHERE kind IN ('deposit','withdrawal') AND sandbox = 0 ORDER BY created_at DESC LIMIT 8").all(),
+          env.DB.prepare("SELECT t.id, t.user_id, t.account_id, a.display_name, a.email, t.kind, t.amount_cents, t.network, t.reference, t.destination, t.status, t.created_at FROM nkg_wallet_transactions t LEFT JOIN nkg_auth_accounts a ON a.account_id = t.account_id WHERE t.kind IN ('deposit','withdrawal') AND t.sandbox = 0 ORDER BY t.created_at DESC LIMIT 8").all(),
+          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_kyc_requests WHERE status = 'pending'").first(),
+          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_support_messages WHERE sender_role = 'user' AND read_by_admin = 0").first(),
         ]);
-        return response({ accounts: accounts?.count || 0, orders: orders?.count || 0, pendingOrders: pendingOrders?.count || 0, activeServers: activeServers?.count || 0, pendingDeposits: deposits?.count || 0, pendingWithdrawals: withdrawals?.count || 0, serverEarningsCents: yieldTotal?.total || 0, recent: recent?.results || [] });
+        return response({ accounts: accounts?.count || 0, orders: orders?.count || 0, pendingOrders: pendingOrders?.count || 0, activeServers: activeServers?.count || 0, pausedServers: pausedServers?.count || 0, pendingDeposits: deposits?.count || 0, pendingDepositCents: deposits?.total_cents || 0, pendingWithdrawals: withdrawals?.count || 0, pendingWithdrawalCents: withdrawals?.total_cents || 0, pendingKyc: pendingKyc?.count || 0, unreadSupport: unreadSupport?.count || 0, serverEarningsCents: yieldTotal?.total || 0, recent: recent?.results || [] });
       }
 
       if (path === "/api/admin/yield-rates" && method === "GET") {
