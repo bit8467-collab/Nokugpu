@@ -1,3 +1,4 @@
+const GOOGLE_OAUTH_CLIENT_ID = '193073770762-kas38asibbjc07n22fiee3e89jib6kbi.apps.googleusercontent.com';
 const CATALOG = [
   { id: "nkg-start", name: "NKG Start", region: "Singapore, Singapore", vram: "8 GB VRAM", cpu: "8 vCPU", tier: "Entry", priceCents: 2000, group: "entry", dailyRateBps: 30 },
   { id: "rtx-3060", name: "RTX 3060", region: "Ashburn, Stati Uniti", vram: "12 GB VRAM", cpu: "8 vCPU", tier: "Entry", priceCents: 8000, group: "entry", dailyRateBps: 30 },
@@ -668,6 +669,46 @@ const worker = {
       if (path === "/api/admin/rentals" && method === "POST") return response({ error: "I guadagni vengono accreditati automaticamente durante il funzionamento del server." }, 410);
 
       return response({ error: "Endpoint amministrativo non trovato." }, 404);
+    }
+
+    if (path === "/api/auth/google" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+      const credential = String(body.credential || "");
+      if (!credential || credential.length > 12000) return response({ error: "Credenziale Google non valida." }, 400);
+      let identity;
+      try {
+        const verifyResponse = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(credential));
+        if (!verifyResponse.ok) return response({ error: "Accesso Google non valido. Riprova." }, 401);
+        identity = await verifyResponse.json();
+      } catch { return response({ error: "Impossibile verificare l’accesso Google. Riprova." }, 502); }
+      const issuer = String(identity.iss || "");
+      const email = String(identity.email || "").trim().toLowerCase();
+      const verifiedEmail = identity.email_verified === true || identity.email_verified === "true";
+      if (identity.aud !== GOOGLE_OAUTH_CLIENT_ID || !["accounts.google.com", "https://accounts.google.com"].includes(issuer) || Number(identity.exp) <= Math.floor(Date.now() / 1000) || !identity.sub || !verifiedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response({ error: "Impossibile verificare il tuo account Google." }, 401);
+      let account = await env.DB.prepare("SELECT account_id, user_id, email, display_name, created_at FROM nkg_auth_accounts WHERE email = ?").bind(email).first();
+      if (!account) {
+        const inviteCode = String(body.inviteCode || "").trim().toUpperCase();
+        let inviter = null;
+        if (inviteCode) {
+          inviter = await env.DB.prepare("SELECT user_id FROM nkg_invite_codes WHERE code = ?").bind(inviteCode).first();
+          if (!inviter) return response({ error: "Il codice invito non è valido." }, 400);
+        }
+        const accountId = crypto.randomUUID(), userId = accountId, now = new Date().toISOString();
+        const displayName = String(identity.name || email.split("@")[0]).trim().slice(0, 60) || "Account Google";
+        const salt = randomHex(16), passwordHash = await passwordDigest(randomToken(), salt);
+        try {
+          await env.DB.prepare("INSERT INTO nkg_auth_accounts (account_id, user_id, email, display_name, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(accountId, userId, email, displayName, salt, passwordHash, now).run();
+          await env.DB.prepare("INSERT INTO nkg_invite_codes (user_id, code, created_at) VALUES (?, ?, ?)").bind(userId, makeInviteCode(), now).run();
+          if (inviter) await env.DB.prepare("INSERT INTO nkg_referrals (invitee_user_id, inviter_user_id, created_at) VALUES (?, ?, ?)").bind(userId, inviter.user_id, now).run();
+        } catch {
+          account = await env.DB.prepare("SELECT account_id, user_id, email, display_name, created_at FROM nkg_auth_accounts WHERE email = ?").bind(email).first();
+          if (!account) return response({ error: "Non è stato possibile creare l’account Google. Riprova." }, 409);
+        }
+        if (!account) account = { account_id: accountId, user_id: userId, email, display_name: displayName, created_at: now };
+      }
+      const session = await issueSession(env, account.account_id, account.user_id);
+      return response({ ...session, user: await accountView(env, account) }, 200);
     }
 
     if (path === "/api/auth/register" && method === "POST") {
