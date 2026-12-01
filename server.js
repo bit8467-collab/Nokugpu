@@ -33,6 +33,7 @@ CREATE INDEX IF NOT EXISTS nkg_server_wallet_tx_order ON nkg_server_wallet_trans
 CREATE INDEX IF NOT EXISTS nkg_server_runtime_owner ON nkg_server_runtime (user_id, account_id, state);
 CREATE TABLE IF NOT EXISTS nkg_operating_rates (server_id TEXT PRIMARY KEY, hourly_cents INTEGER NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS nkg_operating_rate_precision (server_id TEXT PRIMARY KEY, hourly_units TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS nkg_server_order_rates (order_id TEXT PRIMARY KEY, hourly_cents INTEGER NOT NULL, hourly_units TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS nkg_server_cost_precision (order_id TEXT PRIMARY KEY, cost_remainder_units INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS nkg_rental_settlements (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, order_id TEXT NOT NULL, gross_cents INTEGER NOT NULL, platform_fee_cents INTEGER NOT NULL, owner_earnings_cents INTEGER NOT NULL, hours REAL NOT NULL, provider_reference TEXT, created_at TEXT NOT NULL, admin_id TEXT NOT NULL, applied INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS nkg_rentals_owner ON nkg_rental_settlements (user_id, account_id, created_at);
@@ -301,7 +302,7 @@ async function billActiveServers(env, visitorId, accountId, nowMs = Date.now()) 
   const yieldRates = Object.fromEntries((yieldRateRows?.results || []).map(row => [row.tier, Number(row.daily_rate_bps)]));
   const yieldShares = Object.fromEntries((yieldSplitRows?.results || []).map(row => [row.config_id, Number(row.earnings_bps)]));
   const legacyEarningsShareBps = Number(legacyYieldSplit?.earnings_bps ?? 7000);
-  const { results } = await env.DB.prepare("SELECT r.order_id, r.server_id, r.last_billed_at, r.total_seconds, p.hourly_cents, rp.hourly_units, w.balance_cents AS server_balance_cents, o.price_cents, a.principal_cents, a.daily_rate_bps, a.cost_remainder, cp.cost_remainder_units, a.yield_remainder FROM nkg_server_runtime r JOIN nkg_operating_rates p ON p.server_id = r.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = r.server_id JOIN nkg_managed_orders o ON o.id = r.order_id LEFT JOIN nkg_server_wallets w ON w.order_id = r.order_id LEFT JOIN nkg_server_accruals a ON a.order_id = r.order_id LEFT JOIN nkg_server_cost_precision cp ON cp.order_id = r.order_id WHERE r.user_id = ? AND r.account_id = ? AND r.state = 'active' LIMIT 50").bind(visitorId, accountId).all();
+  const { results } = await env.DB.prepare("SELECT r.order_id, r.server_id, r.last_billed_at, r.total_seconds, COALESCE(op.hourly_cents, p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units, rp.hourly_units) AS hourly_units, w.balance_cents AS server_balance_cents, o.price_cents, a.principal_cents, a.daily_rate_bps, a.cost_remainder, cp.cost_remainder_units, a.yield_remainder FROM nkg_server_runtime r JOIN nkg_operating_rates p ON p.server_id = r.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = r.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = r.order_id JOIN nkg_managed_orders o ON o.id = r.order_id LEFT JOIN nkg_server_wallets w ON w.order_id = r.order_id LEFT JOIN nkg_server_accruals a ON a.order_id = r.order_id LEFT JOIN nkg_server_cost_precision cp ON cp.order_id = r.order_id WHERE r.user_id = ? AND r.account_id = ? AND r.state = 'active' LIMIT 50").bind(visitorId, accountId).all();
   for (const runtime of results || []) {
     const product = CATALOG.find(item => item.id === runtime.server_id);
     if (!product) continue;
@@ -543,32 +544,49 @@ const worker = {
         if (!target) return response({ error: "Utente non trovato." }, 404);
         if (method === "GET") {
           await ensurePlatformWallet(env, target.user_id, target.account_id);
+          const now = new Date().toISOString();
+          await env.DB.prepare("INSERT OR IGNORE INTO nkg_account_settings (account_id, user_id, updated_at) VALUES (?, ?, ?)").bind(target.account_id, target.user_id, now).run();
           await billActiveServers(env, target.user_id, target.account_id);
-          const [wallet, servers] = await Promise.all([
+          const [wallet, servers, settings, inviteCode, directInvitees, secondLevelInvitees] = await Promise.all([
             env.DB.prepare("SELECT energy_cents, earnings_cents FROM nkg_platform_wallets WHERE user_id = ? AND account_id = ?").bind(target.user_id, target.account_id).first(),
-            env.DB.prepare("SELECT o.id AS order_id, o.server_id, o.price_cents, o.status, o.created_at, r.state AS runtime_state, r.total_seconds, p.hourly_cents, rp.hourly_units, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.account_id = ? ORDER BY o.created_at DESC LIMIT 100").bind(target.account_id).all(),
+            env.DB.prepare("SELECT o.id AS order_id, o.server_id, o.price_cents, o.status, o.created_at, r.state AS runtime_state, r.total_seconds, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,rp.hourly_units) AS hourly_units, (op.order_id IS NOT NULL) AS rate_override, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.account_id = ? ORDER BY o.created_at DESC LIMIT 100").bind(target.account_id).all(),
+            env.DB.prepare("SELECT withdrawal_address, withdrawal_network FROM nkg_account_settings WHERE account_id = ? AND user_id = ?").bind(target.account_id, target.user_id).first(),
+            env.DB.prepare("SELECT code FROM nkg_invite_codes WHERE user_id = ?").bind(target.user_id).first(),
+            env.DB.prepare("SELECT a.account_id, a.display_name, a.email, a.created_at FROM nkg_referrals r JOIN nkg_auth_accounts a ON a.user_id = r.invitee_user_id WHERE r.inviter_user_id = ? ORDER BY r.created_at DESC LIMIT 200").bind(target.user_id).all(),
+            env.DB.prepare("SELECT a.account_id, a.display_name, a.email, a.created_at FROM nkg_referrals r2 JOIN nkg_referrals r1 ON r1.invitee_user_id = r2.inviter_user_id JOIN nkg_auth_accounts a ON a.user_id = r2.invitee_user_id WHERE r1.inviter_user_id = ? ORDER BY r2.created_at DESC LIMIT 500").bind(target.user_id).all(),
           ]);
-          return response({ user: { id: target.account_id, userId: target.user_id, email: target.email, displayName: target.display_name, createdAt: target.created_at }, wallet: { energyCents: Number(wallet?.energy_cents || 0), earningsCents: Number(wallet?.earnings_cents || 0) }, servers: (servers?.results || []).map(row => ({ ...row, hourlyUsdt: resolveHourlyRateUnits(row) ? formatHourlyRate(resolveHourlyRateUnits(row)) : null })) });
+          return response({ user: { id: target.account_id, userId: target.user_id, email: target.email, displayName: target.display_name, createdAt: target.created_at }, wallet: { energyCents: Number(wallet?.energy_cents || 0), earningsCents: Number(wallet?.earnings_cents || 0) }, settings: { withdrawalAddress: settings?.withdrawal_address || "", withdrawalNetwork: settings?.withdrawal_network || "BNB" }, inviteCode: inviteCode?.code || "", invitees: { direct: directInvitees?.results || [], secondLevel: secondLevelInvitees?.results || [] }, servers: (servers?.results || []).map(row => ({ ...row, hourlyUsdt: resolveHourlyRateUnits(row) ? formatHourlyRate(resolveHourlyRateUnits(row)) : null })) });
         }
         if (method === "PATCH") {
           let body;
           try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
-          const displayName = String(body.displayName || "").trim(), email = String(body.email || "").trim().toLowerCase();
+          const displayName = String(body.displayName || "").trim(), email = String(body.email || "").trim().toLowerCase(), withdrawalAddress = String(body.withdrawalAddress || "").trim(), withdrawalNetwork = String(body.withdrawalNetwork || "BNB").toUpperCase(), newPassword = String(body.newPassword || "");
           const energyCents = Math.round(Number(body.energyUsdt) * 100), earningsCents = Math.round(Number(body.earningsUsdt) * 100);
           if (displayName.length < 2 || displayName.length > 60) return response({ error: "Il nome deve contenere da 2 a 60 caratteri." }, 400);
           if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response({ error: "Email non valida." }, 400);
           if (!Number.isSafeInteger(energyCents) || energyCents < 0 || energyCents > 100000000000 || !Number.isSafeInteger(earningsCents) || earningsCents < 0 || earningsCents > 100000000000) return response({ error: "I saldi devono essere importi USDT validi e non negativi." }, 400);
+          if (withdrawalAddress.length > 160) return response({ error: "L’indirizzo wallet è troppo lungo." }, 400);
+          if (!["BNB","TRC20"].includes(withdrawalNetwork)) return response({ error: "Seleziona una rete wallet valida." }, 400);
+          if (newPassword && (newPassword.length < 10 || newPassword.length > 128)) return response({ error: "La nuova password deve contenere da 10 a 128 caratteri." }, 400);
           const before = await env.DB.prepare("SELECT energy_cents, earnings_cents FROM nkg_platform_wallets WHERE user_id = ? AND account_id = ?").bind(target.user_id, target.account_id).first();
           await ensurePlatformWallet(env, target.user_id, target.account_id);
           const energyDelta = energyCents - Number(before?.energy_cents || 0), earningsDelta = earningsCents - Number(before?.earnings_cents || 0), now = new Date().toISOString();
+          await env.DB.prepare("INSERT OR IGNORE INTO nkg_account_settings (account_id, user_id, updated_at) VALUES (?, ?, ?)").bind(accountId, target.user_id, now).run();
           const statements = [
             env.DB.prepare("UPDATE nkg_auth_accounts SET display_name = ?, email = ? WHERE account_id = ?").bind(displayName, email, accountId),
             env.DB.prepare("UPDATE nkg_platform_wallets SET energy_cents = ?, earnings_cents = ?, updated_at = ? WHERE user_id = ? AND account_id = ?").bind(energyCents, earningsCents, now, target.user_id, accountId),
+            env.DB.prepare("UPDATE nkg_account_settings SET withdrawal_address = ?, withdrawal_network = ?, updated_at = ? WHERE account_id = ? AND user_id = ?").bind(withdrawalAddress, withdrawalNetwork, now, accountId, target.user_id),
           ];
+          if (newPassword) { const salt = randomHex(16), passwordHash = await passwordDigest(newPassword, salt); statements.push(env.DB.prepare("UPDATE nkg_auth_accounts SET password_salt = ?, password_hash = ? WHERE account_id = ?").bind(salt, passwordHash, accountId)); }
           if (energyDelta) statements.push(env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, network, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'admin_adjustment', ?, 'ADMIN', ?, 'settled', 0, ?)").bind(crypto.randomUUID(), target.user_id, accountId, energyDelta, crypto.randomUUID(), now));
           if (earningsDelta) statements.push(env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, network, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'admin_adjustment', ?, 'ADMIN', ?, 'settled', 0, ?)").bind(crypto.randomUUID(), target.user_id, accountId, earningsDelta, crypto.randomUUID(), now));
           try { await env.DB.batch(statements); } catch (error) { if (String(error.message).toLowerCase().includes("unique")) return response({ error: "Email già usata da un altro account." }, 409); throw error; }
-          return response({ ok: true });
+          if (newPassword) await env.DB.batch([
+            env.DB.prepare("DELETE FROM nkg_auth_sessions WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_webauthn_credentials WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_webauthn_challenges WHERE account_id = ?").bind(accountId),
+          ]);
+          return response({ ok: true, passwordReset: Boolean(newPassword) });
         }
         if (method === "DELETE") {
           if (accountId === adminAccount.account_id || await env.DB.prepare("SELECT 1 FROM nkg_admin_users WHERE account_id = ?").bind(accountId).first()) return response({ error: "Non è possibile eliminare un account amministrativo." }, 403);
@@ -675,7 +693,7 @@ const worker = {
       }
 
       if (path === "/api/admin/orders" && method === "GET") {
-        const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.user_id, o.account_id, a.email, a.display_name, o.server_id, o.price_cents, o.status, o.created_at, r.state AS runtime_state, r.total_seconds, p.hourly_cents, rp.hourly_units, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_auth_accounts a ON a.account_id = o.account_id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status IN ('pending_admin','active','paused') ORDER BY o.created_at DESC LIMIT 100").all();
+        const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.user_id, o.account_id, a.email, a.display_name, o.server_id, o.price_cents, o.status, o.created_at, r.state AS runtime_state, r.total_seconds, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,rp.hourly_units) AS hourly_units, (op.order_id IS NOT NULL) AS rate_override, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_auth_accounts a ON a.account_id = o.account_id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status IN ('pending_admin','active','paused') ORDER BY o.created_at DESC LIMIT 100").all();
         return response((results || []).map(row => ({ ...row, hourlyUsdt: resolveHourlyRateUnits(row) ? formatHourlyRate(resolveHourlyRateUnits(row)) : null })));
       }
 
@@ -711,14 +729,76 @@ const worker = {
           await env.DB.batch(statements);
           return response({ ok: true, updated: updates.length, formula: "costo d'acquisto x rendimento giornaliero x quota energia specifica della fascia / 24 ore", rates: updates.map(item => ({ server_id: item.serverId, hourlyUsdt: formatHourlyRate(item.hourlyUnits) })) });
         }
-        const serverId = String(body.serverId || ""), hourlyUnits = parseHourlyRateUnits(body.hourlyUsdt);
-        if (!CATALOG.some(item => item.id === serverId) || !hourlyUnits) return response({ error: "Imposta un costo operativo valido in USDT/ora, con massimo 10 cifre decimali." }, 400);
-        const hourlyCents = minimumHourlyBalanceCents(hourlyUnits), now = new Date().toISOString();
-        await env.DB.batch([
-          env.DB.prepare("INSERT INTO nkg_operating_rates (server_id, hourly_cents, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET hourly_cents = excluded.hourly_cents, updated_at = excluded.updated_at").bind(serverId, hourlyCents, now),
-          env.DB.prepare("INSERT INTO nkg_operating_rate_precision (server_id, hourly_units, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET hourly_units = excluded.hourly_units, updated_at = excluded.updated_at").bind(serverId, hourlyUnits, now),
+        const scope = String(body.scope || (body.serverId ? "model" : "")), target = String(body.target || body.serverId || ""), hourlyUnits = parseHourlyRateUnits(body.hourlyUsdt);
+        if (body.clear === true) {
+          if (scope !== "instance" || !/^[a-f0-9-]{36}$/i.test(target)) return response({ error: "Seleziona un server singolo valido." }, 400);
+          const order = await env.DB.prepare("SELECT id FROM nkg_managed_orders WHERE id = ? AND status IN ('pending_admin','active','paused')").bind(target).first();
+          if (!order) return response({ error: "Server singolo non trovato o non modificabile." }, 404);
+          await billAllActiveServers(env);
+          const removed = await env.DB.prepare("DELETE FROM nkg_server_order_rates WHERE order_id = ?").bind(target).run();
+          return response({ ok: true, cleared: Boolean(removed.meta?.changes), scope, target });
+        }
+        if (!hourlyUnits) return response({ error: "Imposta un costo operativo valido in USDT/ora, con massimo 10 cifre decimali." }, 400);
+        const now = new Date().toISOString(), hourlyCents = minimumHourlyBalanceCents(hourlyUnits);
+        if (scope === "instance") {
+          if (!/^[a-f0-9-]{36}$/i.test(target)) return response({ error: "Seleziona un server singolo valido." }, 400);
+          const order = await env.DB.prepare("SELECT id FROM nkg_managed_orders WHERE id = ? AND status IN ('pending_admin','active','paused')").bind(target).first();
+          if (!order) return response({ error: "Server singolo non trovato o non modificabile." }, 404);
+          await billAllActiveServers(env);
+          await env.DB.prepare("INSERT INTO nkg_server_order_rates (order_id, hourly_cents, hourly_units, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(order_id) DO UPDATE SET hourly_cents = excluded.hourly_cents, hourly_units = excluded.hourly_units, updated_at = excluded.updated_at").bind(target, hourlyCents, hourlyUnits, now).run();
+          return response({ ok: true, scope, target, hourlyCents, hourlyUsdt: formatHourlyRate(hourlyUnits) });
+        }
+        const selectedProducts = scope === "model" ? CATALOG.filter(item => item.id === target) : scope === "group" ? CATALOG.filter(item => item.group === target) : [];
+        if (!selectedProducts.length || (scope === "group" && !["entry","pro","enterprise"].includes(target))) return response({ error: "Seleziona una fascia o un modello valido." }, 400);
+        await billAllActiveServers(env);
+        const statements = selectedProducts.flatMap(item => [
+          env.DB.prepare("INSERT INTO nkg_operating_rates (server_id, hourly_cents, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET hourly_cents = excluded.hourly_cents, updated_at = excluded.updated_at").bind(item.id, hourlyCents, now),
+          env.DB.prepare("INSERT INTO nkg_operating_rate_precision (server_id, hourly_units, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET hourly_units = excluded.hourly_units, updated_at = excluded.updated_at").bind(item.id, hourlyUnits, now),
         ]);
-        return response({ ok: true, serverId, hourlyCents, hourlyUsdt: formatHourlyRate(hourlyUnits) });
+        await env.DB.batch(statements);
+        return response({ ok: true, scope, target, updated: selectedProducts.length, hourlyCents, hourlyUsdt: formatHourlyRate(hourlyUnits) });
+      }
+
+      if (path === "/api/admin/server-management" && method === "GET") {
+        const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.user_id, o.account_id, a.email, a.display_name, o.server_id, o.price_cents, o.status, o.created_at, r.state AS runtime_state, r.total_seconds, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,rp.hourly_units) AS hourly_units, (op.order_id IS NOT NULL) AS rate_override, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_auth_accounts a ON a.account_id = o.account_id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status IN ('pending_admin','active','paused') ORDER BY o.created_at DESC LIMIT 500").all();
+        return response((results || []).map(row => ({ ...row, hourlyUsdt: resolveHourlyRateUnits(row) ? formatHourlyRate(resolveHourlyRateUnits(row)) : null })));
+      }
+
+      if (path === "/api/admin/server-management" && method === "POST") {
+        let body;
+        try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+        const action = String(body.action || ""), scope = String(body.scope || ""), target = String(body.target || "");
+        if (!["pause","resume"].includes(action) || !["instance","group","model"].includes(scope)) return response({ error: "Azione o ambito non valido." }, 400);
+        let filter, values;
+        if (scope === "instance") {
+          if (!/^[a-f0-9-]{36}$/i.test(target)) return response({ error: "Seleziona un server valido." }, 400);
+          filter = "o.id = ?"; values = [target];
+        } else {
+          const products = scope === "group" ? CATALOG.filter(item => item.group === target) : CATALOG.filter(item => item.id === target);
+          if (!products.length || (scope === "group" && !["entry","pro","enterprise"].includes(target))) return response({ error: "Seleziona una fascia o un modello valido." }, 400);
+          filter = "o.server_id IN (" + products.map(() => "?").join(",") + ")"; values = products.map(item => item.id);
+        }
+        await billAllActiveServers(env);
+        if (action === "pause") {
+          const { results } = await env.DB.prepare("SELECT o.id FROM nkg_managed_orders o WHERE " + filter + " AND o.status = 'active' ORDER BY o.created_at DESC LIMIT 1000").bind(...values).all();
+          const ids = (results || []).map(row => row.id);
+          if (!ids.length) return response({ error: "Nessun server attivo corrisponde alla selezione." }, 409);
+          const marks = ids.map(() => "?").join(","), now = new Date().toISOString();
+          await env.DB.batch([
+            env.DB.prepare("UPDATE nkg_server_runtime SET state = 'paused', last_billed_at = ? WHERE order_id IN (" + marks + ") AND state = 'active'").bind(now, ...ids),
+            env.DB.prepare("UPDATE nkg_managed_orders SET status = 'paused' WHERE id IN (" + marks + ") AND status = 'active'").bind(...ids),
+          ]);
+          return response({ ok: true, action, affected: ids.length });
+        }
+        const { results } = await env.DB.prepare("SELECT o.id, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, w.balance_cents, r.state FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE " + filter + " AND o.status = 'paused' ORDER BY o.created_at DESC LIMIT 1000").bind(...values).all();
+        const paused = results || [], eligible = paused.filter(row => Number(row.hourly_cents || 0) > 0 && Number(row.balance_cents || 0) >= Number(row.hourly_cents || 0)).map(row => row.id);
+        if (!eligible.length) return response({ error: paused.length ? "Saldo operativo insufficiente: ogni server deve coprire almeno un’ora." : "Nessun server in pausa corrisponde alla selezione." }, 409);
+        const marks = eligible.map(() => "?").join(","), now = new Date().toISOString();
+        await env.DB.batch([
+          env.DB.prepare("UPDATE nkg_server_runtime SET state = 'active', last_billed_at = ? WHERE order_id IN (" + marks + ") AND state IN ('paused','paused_balance')").bind(now, ...eligible),
+          env.DB.prepare("UPDATE nkg_managed_orders SET status = 'active' WHERE id IN (" + marks + ") AND status = 'paused'").bind(...eligible),
+        ]);
+        return response({ ok: true, action, affected: eligible.length, skipped: paused.length - eligible.length });
       }
 
       const orderMatch = path.match(/^\/api\/admin\/orders\/([a-f0-9-]{36})$/i);
@@ -732,7 +812,7 @@ const worker = {
         if (action === "approve" || action === "reject") {
           if (order.status !== "pending_admin") return response({ error: "Ordine già revisionato." }, 409);
           if (action === "approve") {
-            const rate = await env.DB.prepare("SELECT r.hourly_cents, p.hourly_units FROM nkg_operating_rates r LEFT JOIN nkg_operating_rate_precision p ON p.server_id = r.server_id WHERE r.server_id = ?").bind(order.server_id).first();
+            const rate = await env.DB.prepare("SELECT COALESCE(op.hourly_cents,r.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,p.hourly_units) AS hourly_units FROM nkg_operating_rates r LEFT JOIN nkg_operating_rate_precision p ON p.server_id = r.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = ? WHERE r.server_id = ?").bind(orderId, order.server_id).first();
             const wallet = await env.DB.prepare("SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ? AND user_id = ? AND account_id = ?").bind(orderId, order.user_id, order.account_id).first();
             if (!rate?.hourly_cents) return response({ error: "Definisci prima il costo operativo USDT/ora per questo server." }, 409);
             if (Number(wallet?.balance_cents || 0) < Number(rate.hourly_cents)) return response({ error: "Il saldo dedicato a questo server deve coprire almeno un’ora operativa." }, 409);
@@ -775,7 +855,7 @@ const worker = {
         }
         if (order.status !== "paused") return response({ error: "Puoi riavviare solo un server in pausa." }, 409);
         const [rate, wallet] = await Promise.all([
-          env.DB.prepare("SELECT r.hourly_cents, p.hourly_units FROM nkg_operating_rates r LEFT JOIN nkg_operating_rate_precision p ON p.server_id = r.server_id WHERE r.server_id = ?").bind(order.server_id).first(),
+          env.DB.prepare("SELECT COALESCE(op.hourly_cents,r.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,p.hourly_units) AS hourly_units FROM nkg_operating_rates r LEFT JOIN nkg_operating_rate_precision p ON p.server_id = r.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = ? WHERE r.server_id = ?").bind(orderId, order.server_id).first(),
           env.DB.prepare("SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ? AND user_id = ? AND account_id = ?").bind(orderId, order.user_id, order.account_id).first(),
         ]);
         if (!rate?.hourly_cents || Number(wallet?.balance_cents || 0) < Number(rate.hourly_cents)) return response({ error: "Imposta il costo orario e ricarica il saldo dedicato almeno di un’ora." }, 409);
@@ -1309,7 +1389,7 @@ const worker = {
       const [balance, runtime, rate] = await Promise.all([
         env.DB.prepare("SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ?").bind(orderId).first(),
         env.DB.prepare("SELECT state FROM nkg_server_runtime WHERE order_id = ?").bind(orderId).first(),
-        env.DB.prepare("SELECT r.hourly_cents, p.hourly_units FROM nkg_operating_rates r LEFT JOIN nkg_operating_rate_precision p ON p.server_id = r.server_id WHERE r.server_id = (SELECT server_id FROM nkg_managed_orders WHERE id = ?)").bind(orderId).first(),
+        env.DB.prepare("SELECT COALESCE(op.hourly_cents,r.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,p.hourly_units) AS hourly_units FROM nkg_operating_rates r LEFT JOIN nkg_operating_rate_precision p ON p.server_id = r.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = ? WHERE r.server_id = (SELECT server_id FROM nkg_managed_orders WHERE id = ?)").bind(orderId, orderId).first(),
       ]);
       if (order.status === "paused" && runtime?.state === "paused_balance" && Number(balance?.balance_cents || 0) >= Number(rate?.hourly_cents || 0) && Number(rate?.hourly_cents || 0) > 0) {
         await env.DB.batch([
@@ -1324,7 +1404,7 @@ const worker = {
     if (statsMatch && method === "GET") {
       await billActiveServers(env, visitorId, account.account_id);
       const orderId = statsMatch[1];
-      const order = await env.DB.prepare("SELECT o.id, o.server_id, o.status, o.price_cents, r.state, r.last_billed_at, r.total_seconds, p.hourly_cents, rp.hourly_units, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.id = ? AND o.user_id = ? AND o.account_id = ? AND o.sandbox = 0").bind(orderId, visitorId, account.account_id).first();
+      const order = await env.DB.prepare("SELECT o.id, o.server_id, o.status, o.price_cents, r.state, r.last_billed_at, r.total_seconds, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,rp.hourly_units) AS hourly_units, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.id = ? AND o.user_id = ? AND o.account_id = ? AND o.sandbox = 0").bind(orderId, visitorId, account.account_id).first();
       if (!order) return response({ error: "Server non trovato." }, 404);
       const product = CATALOG.find(item => item.id === order.server_id);
       const [wallet, costs, yields, configuredYield, configuredSplit] = await Promise.all([
