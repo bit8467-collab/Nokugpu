@@ -968,3 +968,25 @@ html,body{background:#f5f7fb}
 .embedded-admin .yield-tier-card[hidden]{display:none}
 @media(max-width:700px){.embedded-admin .admin-table-tools{align-items:stretch;flex-direction:column}.embedded-admin .admin-list-search{width:100%;min-width:0}.embedded-admin .admin-list-count{white-space:normal}.embedded-admin .admin-sidebar{overflow:visible}.embedded-admin .admin-side-nav{overflow-x:auto}}
 
+/* Daily check-in reward feedback and stronger token balance contrast. */
+#tokenPanel .token-balance-badge{gap:10px;padding:9px 14px;border:1px solid #ffe484;background:linear-gradient(135deg,#fff3bf 0%,#f6cc63 100%);box-shadow:0 0 0 3px #f6cc6333,0 7px 22px #0005,inset 0 1px #fff;color:#25304a;}
+#tokenPanel .token-balance-badge .section-eyebrow{color:#5b4613;font-size:9px;font-weight:800;letter-spacing:1px;}
+#tokenPanel .token-balance-badge>strong{color:#1a2b48;font-size:19px;text-shadow:0 1px #fff8;}
+#tokenPanel .token-balance-badge>strong small{color:#425777;font-size:10px;font-weight:800;}
+#tokenPanel .checkin-reward-pop{position:absolute;z-index:9;inset:0;display:grid;place-content:center;justify-items:center;gap:9px;padding:24px;text-align:center;pointer-events:none;border-radius:inherit;background:radial-gradient(ellipse at center,#102443bb 0%,#07142591 58%,#07142536 100%);backdrop-filter:blur(3px);color:#fff;}
+#tokenPanel .checkin-reward-pop[hidden]{display:none!important;}
+#tokenPanel .reward-token-coin{width:78px;height:78px;display:grid;place-content:center;gap:1px;border:3px solid #fff1a2;border-radius:50%;background:radial-gradient(circle at 32% 25%,#fff9bd 0%,#ffd45c 38%,#d98520 100%);box-shadow:0 0 0 6px #ffd76630,0 0 32px #ffdf75c9,inset 0 2px 5px #fff9;color:#71420d;text-shadow:0 1px #fff9;transform-style:preserve-3d;}
+#tokenPanel .reward-token-coin b{font:900 31px/.9 Manrope,sans-serif;}
+#tokenPanel .reward-token-coin small{font:900 8px/1 'DM Sans',sans-serif;letter-spacing:1.3px;}
+#tokenPanel .checkin-reward-pop>strong{color:#f7f5df;font:850 clamp(20px,4vw,32px)/1.1 Manrope,sans-serif;letter-spacing:.035em;text-shadow:0 2px 14px #000c;}
+#tokenPanel .checkin-reward-pop>[data-reward-copy]{max-width:340px;color:#e1f4ee;font-size:13px;font-weight:650;line-height:1.45;text-shadow:0 1px 8px #000d;}
+#tokenPanel .token-visual-stage.reward-active .checkin-reward-pop{animation:checkin-reward-message 2.6s ease-out both;}
+#tokenPanel .token-visual-stage.reward-active .reward-token-coin{animation:checkin-coin-flight 1.5s cubic-bezier(.2,.75,.25,1) both;}
+@keyframes checkin-coin-flight{0%{opacity:0;transform:translateY(105px) rotateY(0) rotateZ(-18deg) scale(.45)}18%{opacity:1}68%{opacity:1;transform:translateY(-88px) rotateY(660deg) rotateZ(10deg) scale(1.12)}100%{opacity:0;transform:translateY(-145px) rotateY(900deg) rotateZ(18deg) scale(.88)}}
+@keyframes checkin-reward-message{0%,12%{opacity:0;transform:translateY(15px) scale(.97)}28%,78%{opacity:1;transform:translateY(0) scale(1)}100%{opacity:0;transform:translateY(-10px) scale(.99)}}
+@media(max-width:480px){#tokenPanel .token-balance-badge{gap:7px;padding:8px 10px}#tokenPanel .token-balance-badge>strong{font-size:17px}#tokenPanel .checkin-reward-pop{padding:18px}#tokenPanel .reward-token-coin{width:68px;height:68px}}
+@media(prefers-reduced-motion:reduce){#tokenPanel .token-visual-stage.reward-active .checkin-reward-pop,#tokenPanel .token-visual-stage.reward-active .reward-token-coin{animation:none!important}}
+.profile-activity-links #profileNotificationSummary:empty{display:none}
+.profile-page .profile-accordion .earnings-summary{margin-top:8px;padding-top:8px}
+.profile-page .wallet-actions{gap:4px;margin:4px 0 8px}
+.profile-page .wallet-actions .wallet-action-card{padding-top:9px;padding-bottom:9px}
