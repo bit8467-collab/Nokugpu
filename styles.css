@@ -1071,3 +1071,48 @@ html,body{background:#f5f7fb}
 .google-auth-divider{margin-bottom:11px!important}
 @media(max-width:700px){.embedded-admin .admin-sidebar{top:48px!important;padding:5px 8px!important;}.embedded-admin .admin-side-nav{overflow-x:auto;}.embedded-admin .admin-workspace{padding:12px 8px 28px!important;}.embedded-admin .metrics{grid-template-columns:repeat(2,minmax(0,1fr))!important;}.embedded-admin .admin-queue-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;}.embedded-admin .admin-panel .panel-head{flex-direction:row!important;align-items:center!important;}}
 @media(max-width:420px){.embedded-admin .admin-top{padding:0 10px!important}.embedded-admin .admin-brand>span:last-child{display:inline!important}.embedded-admin .admin-workspace{padding-left:7px!important;padding-right:7px!important}.embedded-admin .admin-queue-grid{grid-template-columns:1fr!important;}}
+
+/* Lower-contrast charcoal theme for the administration workspace. */
+.embedded-admin{background:#151b24!important;color:#d8e1eb!important}
+.embedded-admin .admin-top{background:#1b232d!important;border-color:#303c49!important;box-shadow:0 1px 3px #0004!important}
+.embedded-admin .admin-brand{color:#e1e8f0!important}
+.embedded-admin .admin-brand>span:last-child{border-color:#3a4654!important;color:#9aa9b8!important}
+.embedded-admin .admin-top .back-link{color:#b1bdca!important}
+.embedded-admin .admin-sidebar{background:#202933!important;border-color:#34404d!important;box-shadow:0 2px 4px #0003!important}
+.embedded-admin .admin-nav-group button{color:#c3cfdb!important}
+.embedded-admin .admin-nav-group button:hover{background:#2a3744!important;border-color:#425161!important;color:#f1f5f9!important}
+.embedded-admin .admin-nav-group button.active{background:#263e55!important;border-color:#426788!important;box-shadow:inset 0 -2px #66a7df!important;color:#dceeff!important}
+.embedded-admin .admin-workspace{background:#151b24!important}
+.embedded-admin .admin-page-title{border-color:#303b47!important}
+.embedded-admin .admin-page-title h1,.embedded-admin .admin-overview-heading h2{color:#e2eaf2!important}
+.embedded-admin .admin-page-title p,.embedded-admin .admin-overview-heading p,.embedded-admin .admin-overview-updated,.embedded-admin .panel-note{color:#a3b0bd!important}
+.embedded-admin .eyebrow{color:#91a4b6!important}
+.embedded-admin .refresh-button{background:#27323e!important;border-color:#435160!important;color:#e0e8f0!important}
+.embedded-admin .refresh-button:hover{background:#303d49!important;border-color:#60758b!important;color:#fff!important}
+.embedded-admin .metric,.embedded-admin .admin-panel,.embedded-admin .admin-queue-panel,.embedded-admin .admin-recent-panel,.embedded-admin .admin-overview-card{background:#202a35!important;border-color:#3a4653!important;color:#d9e2ec!important}
+.embedded-admin .metric span,.embedded-admin .admin-queue-card span,.embedded-admin .admin-queue-card small,.embedded-admin .admin-overview-card p{color:#aab7c4!important}
+.embedded-admin .metric strong,.embedded-admin .admin-queue-card strong,.embedded-admin .admin-overview-card h2{color:#eef4f9!important}
+.embedded-admin .admin-panel .panel-head{background:#25313d!important;border-color:#3a4653!important}
+.embedded-admin .admin-panel .panel-head h2{color:#e7edf4!important}
+.embedded-admin .admin-queue-card{background:#26323d!important;border-color:#3c4a58!important}
+.embedded-admin .admin-queue-card:hover{background:#2d3b48!important;border-color:#59718a!important}
+.embedded-admin .admin-table-tools{background:#202a35!important;border-color:#3a4653!important}
+.embedded-admin .admin-list-count{color:#b2bfcc!important}
+.embedded-admin .admin-list-search,.embedded-admin .admin-search input,.embedded-admin .admin-user-form input,.embedded-admin .yield-rate-grid input,.embedded-admin .server-management-controls input,.embedded-admin .server-management-controls select,.embedded-admin .server-management-rate input,.embedded-admin .address-form input,.embedded-admin .address-form select,.embedded-admin .rate-form input,.embedded-admin .rate-form select{background:#17212a!important;border-color:#465462!important;color:#e1e8ef!important}
+.embedded-admin .admin-list-search::placeholder,.embedded-admin input::placeholder,.embedded-admin textarea::placeholder{color:#8998a7!important}
+.embedded-admin .table-scroll{background:#1c2630!important;border-color:#3a4653!important}
+.embedded-admin th{background:#293541!important;border-color:#414e5b!important;color:#c7d2dd!important}
+.embedded-admin td{background:#202a35!important;border-color:#394653!important;color:#d5dfe8!important}
+.embedded-admin tbody tr:nth-child(even) td{background:#25313c!important}
+.embedded-admin tbody tr:hover td{background:#2b3a47!important}
+.embedded-admin .admin-overview-card button,.embedded-admin .admin-search button{background:#2c3f50!important;border-color:#465c70!important;color:#dceafa!important}
+.embedded-admin .admin-overview-card button:hover,.embedded-admin .admin-search button:hover{background:#385269!important}
+.embedded-admin .rate-config,.embedded-admin .server-management-controls,.embedded-admin .server-management-rate,.embedded-admin .yield-tier-card,.embedded-admin .address-form,.embedded-admin .admin-support-list,.embedded-admin .admin-support-thread,.embedded-admin .admin-user-form,.embedded-admin .kyc-review-details{background:#202a35!important;border-color:#3a4653!important;color:#d8e1eb!important}
+.embedded-admin label,.embedded-admin .yield-tier-heading strong,.embedded-admin .yield-tier-heading span{color:#c3ced9!important}
+.embedded-admin .admin-subsection-head{border-color:#3b4855!important;color:#dbe4ed!important}
+.embedded-admin .gate-card{background:#202a35!important;border-color:#3a4653!important;color:#dce4ed!important}
+.embedded-admin .gate-card h1{color:#eef4f9!important}
+.embedded-admin .gate-card p{color:#a9b6c3!important}
+.embedded-admin .empty{color:#a8b5c2!important}
+.embedded-admin .status{color:#c8d3de!important}
+.embedded-admin .admin-back-button{background:#26323e!important;border-color:#435160!important;color:#dce5ee!important}
