@@ -953,3 +953,18 @@ html,body{background:#f5f7fb}
 .app-shell .server-detail-page .server-detail-specs article span{color:#303a4b!important}.app-shell .server-detail-page .server-detail-specs article strong{color:#171d29!important}.app-shell .server-detail-page .server-detail-specs .server-detail-price span{color:#3f4c60!important}.app-shell .server-detail-page .server-detail-specs .server-detail-price strong{color:#151b27!important}.app-shell .server-detail-page .server-detail-hero .section-eyebrow,.app-shell .server-detail-page .server-detail-hero p{color:#465267!important}.app-shell .server-detail-page .server-purchase-modes .purchase-mode strong{color:#202a3b!important}.app-shell .server-detail-page .server-purchase-modes .purchase-mode span{color:#4a5669!important}.app-shell .server-detail-page .server-detail-balance{color:#4a5669!important}.app-shell .server-detail-page .server-detail-balance strong{color:#202a3b!important}.app-shell .server-card .spec-row span{color:#303a4b!important}.app-shell .server-card .spec-row span:last-child{color:#285b40!important}
 @media(max-width:700px){.embedded-admin .admin-side-nav{align-items:stretch;gap:6px}.embedded-admin .admin-nav-group{display:flex;align-items:center;gap:6px;flex:none}.embedded-admin .admin-nav-group>span{display:none}.embedded-admin .admin-side-nav .admin-nav-group button{flex:0 0 auto;min-height:36px;padding:0 11px;font-size:10px}.admin-overview-heading{align-items:flex-start;flex-direction:column;gap:6px}.admin-queue-grid{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 14px 14px}.admin-queue-card{min-height:105px;padding:12px}.admin-recent-panel table{min-width:820px}}
 @media(max-width:390px){.admin-queue-grid{grid-template-columns:1fr}.admin-queue-card{min-height:92px}}
+/* Compact administrative search and review controls */
+.embedded-admin .admin-sidebar{overflow-y:auto;scrollbar-width:thin}
+.embedded-admin .admin-table-tools{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0;padding:9px 10px;border:1px solid #2a3951;border-radius:10px;background:#101a2b}
+.embedded-admin .admin-list-count{color:#a7b6cc;font-size:10px;font-weight:700;white-space:nowrap}
+.embedded-admin .admin-list-search{width:min(100%,340px);min-width:190px;height:36px;padding:0 10px;border:1px solid #35445d;border-radius:8px;background:#0e192a;color:#e5edf8;font:500 11px 'DM Sans',sans-serif}
+.embedded-admin .server-management-controls input#serverManagementTargetSearch{width:100%;height:36px;margin:0 0 6px;padding:0 9px;border:1px solid #35445d;border-radius:8px;background:#0e192a;color:#e5edf8;font:500 11px 'DM Sans',sans-serif}
+.embedded-admin .server-management-controls label{min-width:0}
+.embedded-admin .admin-panel table{font-size:11px}
+.embedded-admin .admin-panel th{padding:9px 10px;font-size:9px;letter-spacing:.35px}
+.embedded-admin .admin-panel td{padding:9px 10px;line-height:1.35}
+.embedded-admin .admin-panel td .account-email{font-size:9px}
+.embedded-admin .admin-panel .decision{min-height:30px;padding:5px 8px;font-size:9px}
+.embedded-admin .yield-tier-card[hidden]{display:none}
+@media(max-width:700px){.embedded-admin .admin-table-tools{align-items:stretch;flex-direction:column}.embedded-admin .admin-list-search{width:100%;min-width:0}.embedded-admin .admin-list-count{white-space:normal}.embedded-admin .admin-sidebar{overflow:visible}.embedded-admin .admin-side-nav{overflow-x:auto}}
+

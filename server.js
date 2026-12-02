@@ -690,8 +690,13 @@ const worker = {
         let body;
         try { body = await request.json(); } catch { return response({ error: "Decisione non valida." }, 400); }
         const action = String(body.action || ""), status = action === "verify" ? "verified" : action === "reject" ? "rejected" : "";
-        if (!status) return response({ error: "Decisione KYC non valida." }, 400);
         const now = new Date().toISOString(), accountId = kycReviewMatch[1];
+        if (action === "allow_resubmission") {
+          const reopened = await env.DB.prepare("UPDATE nkg_kyc_requests SET status = 'resubmission_allowed', reviewed_at = ?, reviewed_by = ? WHERE account_id = ? AND status = 'verified'").bind(now, visitorId, accountId).run();
+          if (!reopened?.meta?.changes) return response({ error: "Eccezione non applicabile: l’account non risulta verificato." }, 409);
+          return response({ ok: true, status: "resubmission_allowed" });
+        }
+        if (!status) return response({ error: "Decisione KYC non valida." }, 400);
         const result = await env.DB.batch([
           env.DB.prepare("UPDATE nkg_kyc_requests SET status = ?, reviewed_at = ?, reviewed_by = ? WHERE account_id = ? AND status = 'pending'").bind(status, now, visitorId, accountId),
           env.DB.prepare("DELETE FROM nkg_kyc_documents WHERE account_id = ? AND EXISTS (SELECT 1 FROM nkg_kyc_requests WHERE account_id = ? AND status = ? AND reviewed_at = ?)").bind(accountId, accountId, status, now),
@@ -1136,6 +1141,9 @@ const worker = {
       return response(requestRow || { status: "none", created_at: null, reviewed_at: null });
     }
     if (path === "/api/kyc" && method === "POST") {
+      const existingKyc = await env.DB.prepare("SELECT status FROM nkg_kyc_requests WHERE account_id = ? AND user_id = ?").bind(account.account_id, account.user_id).first();
+      if (existingKyc?.status === "verified") return response({ error: "Account già verificato: non è possibile inviare una nuova richiesta KYC.", status: "verified" }, 409);
+      if (existingKyc?.status === "pending") return response({ error: "Hai già una richiesta KYC in attesa.", status: "pending" }, 409);
       const contentLength = Number(request.headers.get("content-length") || 0);
       if (contentLength > 1500000) return response({ error: "La richiesta supera il limite di dimensione." }, 413);
       let body;
@@ -1152,7 +1160,7 @@ const worker = {
         photos = { front: decodeKycImage(body.images?.front), back: decodeKycImage(body.images?.back), selfie: decodeKycImage(body.images?.selfie) };
       } catch (error) { return response({ error: error.message || "Foto non valide." }, 400); }
       const now = new Date().toISOString();
-      const claim = await env.DB.prepare("INSERT INTO nkg_kyc_requests (account_id, user_id, status, created_at, reviewed_at, reviewed_by) VALUES (?, ?, 'pending', ?, NULL, NULL) ON CONFLICT(account_id) DO UPDATE SET status = 'pending', created_at = excluded.created_at, reviewed_at = NULL, reviewed_by = NULL WHERE nkg_kyc_requests.user_id = excluded.user_id AND nkg_kyc_requests.status = 'rejected'").bind(account.account_id, account.user_id, now).run();
+      const claim = await env.DB.prepare("INSERT INTO nkg_kyc_requests (account_id, user_id, status, created_at, reviewed_at, reviewed_by) VALUES (?, ?, 'pending', ?, NULL, NULL) ON CONFLICT(account_id) DO UPDATE SET status = 'pending', created_at = excluded.created_at, reviewed_at = NULL, reviewed_by = NULL WHERE nkg_kyc_requests.user_id = excluded.user_id AND nkg_kyc_requests.status IN ('rejected','resubmission_allowed')").bind(account.account_id, account.user_id, now).run();
       if (!claim?.meta?.changes) {
         const current = await env.DB.prepare("SELECT status FROM nkg_kyc_requests WHERE account_id = ? AND user_id = ?").bind(account.account_id, account.user_id).first();
         return response({ error: current?.status === "verified" ? "Account già verificato." : "Hai già una richiesta KYC in attesa.", status: current?.status || "none" }, 409);
