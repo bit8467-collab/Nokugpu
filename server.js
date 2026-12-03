@@ -745,7 +745,7 @@ const worker = {
       }
 
       if (path === "/api/admin/orders" && method === "GET") {
-        const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.user_id, o.account_id, a.email, a.display_name, o.server_id, o.price_cents, o.status, o.created_at, r.state AS runtime_state, r.total_seconds, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,rp.hourly_units) AS hourly_units, (op.order_id IS NOT NULL) AS rate_override, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_auth_accounts a ON a.account_id = o.account_id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status IN ('pending_admin','active','paused') ORDER BY o.created_at DESC LIMIT 100").all();
+        const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.user_id, o.account_id, a.email, a.display_name, o.server_id, o.price_cents, o.status, o.created_at, rt.mode AS purchase_mode, r.state AS runtime_state, r.total_seconds, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,rp.hourly_units) AS hourly_units, (op.order_id IS NOT NULL) AS rate_override, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_auth_accounts a ON a.account_id = o.account_id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_rental_terms rt ON rt.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status IN ('pending_admin','active','paused') ORDER BY o.created_at DESC LIMIT 100").all();
         return response((results || []).map(row => ({ ...row, hourlyUsdt: resolveHourlyRateUnits(row) ? formatHourlyRate(resolveHourlyRateUnits(row)) : null })));
       }
 
@@ -825,14 +825,15 @@ const worker = {
       }
 
       if (path === "/api/admin/server-management" && method === "GET") {
-        const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.user_id, o.account_id, a.email, a.display_name, o.server_id, o.price_cents, o.status, o.created_at, r.state AS runtime_state, r.total_seconds, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,rp.hourly_units) AS hourly_units, (op.order_id IS NOT NULL) AS rate_override, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_auth_accounts a ON a.account_id = o.account_id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status IN ('pending_admin','active','paused') ORDER BY o.created_at DESC LIMIT 500").all();
+        const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.user_id, o.account_id, a.email, a.display_name, o.server_id, o.price_cents, o.status, o.created_at, rt.mode AS purchase_mode, r.state AS runtime_state, r.total_seconds, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,rp.hourly_units) AS hourly_units, (op.order_id IS NOT NULL) AS rate_override, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_auth_accounts a ON a.account_id = o.account_id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_rental_terms rt ON rt.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status IN ('pending_admin','active','paused') ORDER BY o.created_at DESC LIMIT 500").all();
         return response((results || []).map(row => ({ ...row, hourlyUsdt: resolveHourlyRateUnits(row) ? formatHourlyRate(resolveHourlyRateUnits(row)) : null })));
       }
 
       if (path === "/api/admin/server-management" && method === "POST") {
         let body;
         try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
-        const action = String(body.action || ""), scope = String(body.scope || ""), target = String(body.target || "");
+        const action = String(body.action || ""), scope = String(body.scope || ""), target = String(body.target || ""), purchaseMode = String(body.purchaseMode || "");
+        if (!["","purchased","monthly"].includes(purchaseMode)) return response({ error: "Modalità server non valida." }, 400);
         if (!["pause","resume"].includes(action) || !["instance","group","model"].includes(scope)) return response({ error: "Azione o ambito non valido." }, 400);
         let filter, values;
         if (scope === "instance") {
@@ -843,9 +844,10 @@ const worker = {
           if (!products.length || (scope === "group" && !["entry","pro","enterprise"].includes(target))) return response({ error: "Seleziona una fascia o un modello valido." }, 400);
           filter = "o.server_id IN (" + products.map(() => "?").join(",") + ")"; values = products.map(item => item.id);
         }
+        const modeFilter = purchaseMode === "monthly" ? " AND rt.mode = 'monthly'" : purchaseMode === "purchased" ? " AND COALESCE(rt.mode,'permanent') != 'monthly'" : "";
         await billAllActiveServers(env);
         if (action === "pause") {
-          const { results } = await env.DB.prepare("SELECT o.id FROM nkg_managed_orders o WHERE " + filter + " AND o.status = 'active' ORDER BY o.created_at DESC LIMIT 1000").bind(...values).all();
+          const { results } = await env.DB.prepare("SELECT o.id FROM nkg_managed_orders o LEFT JOIN nkg_rental_terms rt ON rt.order_id = o.id WHERE " + filter + modeFilter + " AND o.status = 'active' ORDER BY o.created_at DESC LIMIT 1000").bind(...values).all();
           const ids = (results || []).map(row => row.id);
           if (!ids.length) return response({ error: "Nessun server attivo corrisponde alla selezione." }, 409);
           const marks = ids.map(() => "?").join(","), now = new Date().toISOString();
@@ -855,7 +857,7 @@ const worker = {
           ]);
           return response({ ok: true, action, affected: ids.length });
         }
-        const { results } = await env.DB.prepare("SELECT o.id, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, w.balance_cents, r.state FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE " + filter + " AND o.status = 'paused' ORDER BY o.created_at DESC LIMIT 1000").bind(...values).all();
+        const { results } = await env.DB.prepare("SELECT o.id, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, w.balance_cents, r.state FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_rental_terms rt ON rt.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE " + filter + modeFilter + " AND o.status = 'paused' ORDER BY o.created_at DESC LIMIT 1000").bind(...values).all();
         const paused = results || [], eligible = paused.filter(row => Number(row.hourly_cents || 0) > 0 && Number(row.balance_cents || 0) >= Number(row.hourly_cents || 0)).map(row => row.id);
         if (!eligible.length) return response({ error: paused.length ? "Saldo operativo insufficiente: ogni server deve coprire almeno un’ora." : "Nessun server in pausa corrisponde alla selezione." }, 409);
         const marks = eligible.map(() => "?").join(","), now = new Date().toISOString();
