@@ -31,7 +31,7 @@ INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) V
 INSERT OR IGNORE INTO nkg_daily_yield_rates (tier, daily_rate_bps, updated_at) VALUES ('enterprise', 120, CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS nkg_server_wallet_tx_order ON nkg_server_wallet_transactions (order_id, created_at);\nCREATE TABLE IF NOT EXISTS nkg_server_runtime (order_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, state TEXT NOT NULL, last_billed_at TEXT NOT NULL, total_seconds INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS nkg_server_runtime_owner ON nkg_server_runtime (user_id, account_id, state);
-CREATE TABLE IF NOT EXISTS nkg_server_monthly_rates (server_id TEXT PRIMARY KEY, monthly_cents INTEGER NOT NULL, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_operating_rates (server_id TEXT PRIMARY KEY, hourly_cents INTEGER NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS nkg_server_monthly_rates (server_id TEXT PRIMARY KEY, monthly_cents INTEGER NOT NULL, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_server_rental_rates (server_id TEXT PRIMARY KEY, monthly_cents INTEGER NOT NULL, updated_at TEXT NOT NULL);\nINSERT OR IGNORE INTO nkg_server_rental_rates (server_id, monthly_cents, updated_at) SELECT server_id, monthly_cents, updated_at FROM nkg_server_monthly_rates;\nCREATE TABLE IF NOT EXISTS nkg_operating_rates (server_id TEXT PRIMARY KEY, hourly_cents INTEGER NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS nkg_operating_rate_precision (server_id TEXT PRIMARY KEY, hourly_units TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS nkg_server_order_rates (order_id TEXT PRIMARY KEY, hourly_cents INTEGER NOT NULL, hourly_units TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS nkg_server_cost_precision (order_id TEXT PRIMARY KEY, cost_remainder_units INTEGER NOT NULL DEFAULT 0);
@@ -745,22 +745,40 @@ const worker = {
       }
 
       if (path === "/api/admin/orders" && method === "GET") {
-        const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.user_id, o.account_id, a.email, a.display_name, o.server_id, o.price_cents, o.status, o.created_at, rt.mode AS purchase_mode, r.state AS runtime_state, r.total_seconds, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,rp.hourly_units) AS hourly_units, (op.order_id IS NOT NULL) AS rate_override, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_auth_accounts a ON a.account_id = o.account_id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_rental_terms rt ON rt.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status IN ('pending_admin','active','paused') ORDER BY o.created_at DESC LIMIT 100").all();
+        const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.user_id, o.account_id, a.email, a.display_name, o.server_id, o.price_cents, o.status, o.created_at, rt.mode AS purchase_mode, rt.monthly_cents AS rentalMonthlyCents, r.state AS runtime_state, r.total_seconds, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,rp.hourly_units) AS hourly_units, (op.order_id IS NOT NULL) AS rate_override, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_auth_accounts a ON a.account_id = o.account_id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_rental_terms rt ON rt.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status IN ('pending_admin','active','paused') ORDER BY o.created_at DESC LIMIT 100").all();
         return response((results || []).map(row => ({ ...row, hourlyUsdt: resolveHourlyRateUnits(row) ? formatHourlyRate(resolveHourlyRateUnits(row)) : null })));
       }
 
       if (path === "/api/admin/rates" && method === "GET") {
-        const [rateRows, monthlyRows] = await Promise.all([
+        const [rateRows, monthlyRows, rentalRows] = await Promise.all([
           env.DB.prepare("SELECT r.server_id, r.hourly_cents, p.hourly_units, r.updated_at FROM nkg_operating_rates r LEFT JOIN nkg_operating_rate_precision p ON p.server_id = r.server_id").all(),
           env.DB.prepare("SELECT server_id, monthly_cents FROM nkg_server_monthly_rates").all(),
+          env.DB.prepare("SELECT server_id, monthly_cents FROM nkg_server_rental_rates").all(),
         ]);
-        const rates = new Map((rateRows?.results || []).map(row => [row.server_id, row])), monthly = new Map((monthlyRows?.results || []).map(row => [row.server_id, Number(row.monthly_cents)]));
-        return response(CATALOG.map(product => { const row = rates.get(product.id), monthlyCents = monthly.get(product.id) ?? Math.round(product.priceCents * 0.05); return { server_id: product.id, hourly_cents: row?.hourly_cents ?? 0, hourly_units: row?.hourly_units ?? null, hourlyUsdt: row ? formatHourlyRate(row.hourly_units || legacyRateUnits(row.hourly_cents)) : null, monthly_cents: monthlyCents, monthlyUsdt: (monthlyCents / 100).toFixed(2), updated_at: row?.updated_at || null }; }));
+        const rates = new Map((rateRows?.results || []).map(row => [row.server_id, row])), monthly = new Map((monthlyRows?.results || []).map(row => [row.server_id, Number(row.monthly_cents)])), rentals = new Map((rentalRows?.results || []).map(row => [row.server_id, Number(row.monthly_cents)]));
+        return response(CATALOG.map(product => { const row = rates.get(product.id), monthlyCents = monthly.get(product.id) ?? Math.round(product.priceCents * 0.05), rentalCents = rentals.get(product.id) ?? Math.round(product.priceCents * 0.05); return { server_id: product.id, hourly_cents: row?.hourly_cents ?? 0, hourly_units: row?.hourly_units ?? null, hourlyUsdt: row ? formatHourlyRate(row.hourly_units || legacyRateUnits(row.hourly_cents)) : null, monthly_cents: monthlyCents, monthlyUsdt: (monthlyCents / 100).toFixed(2), rentalCents, rentalUsdt: (rentalCents / 100).toFixed(2), updated_at: row?.updated_at || null }; }));
       }
 
       if (path === "/api/admin/rates" && method === "POST") {
         let body;
         try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+        if (body.rentalUsdt != null) {
+          const rentalCents = Math.round(Number(body.rentalUsdt) * 100), scope = String(body.scope || (body.serverId ? "model" : "")), target = String(body.target || body.serverId || ""), now = new Date().toISOString();
+          if (!Number.isSafeInteger(rentalCents) || rentalCents < 1 || rentalCents > 100000000) return response({ error: "Imposta un costo di noleggio mensile valido in USDT." }, 400);
+          if (scope === "instance") {
+            const order = await env.DB.prepare("SELECT o.server_id, rt.mode FROM nkg_managed_orders o LEFT JOIN nkg_rental_terms rt ON rt.order_id = o.id WHERE o.id = ? AND o.status IN ('pending_admin','active','paused')").bind(target).first();
+            if (!order || order.mode !== "monthly") return response({ error: "Seleziona un server noleggiato valido." }, 400);
+            await env.DB.prepare("UPDATE nkg_rental_terms SET monthly_cents = ? WHERE order_id = ? AND mode = 'monthly'").bind(rentalCents, target).run();
+            return response({ ok: true, updated: 1, rentalCents, rentalUsdt: (rentalCents / 100).toFixed(2) });
+          }
+          const selected = scope === "model" ? CATALOG.filter(item => item.id === target) : scope === "group" ? CATALOG.filter(item => item.group === target) : [];
+          if (!selected.length || (scope === "group" && !["entry","pro","enterprise"].includes(target))) return response({ error: "Seleziona un modello o una fascia valida." }, 400);
+          await env.DB.batch(selected.flatMap(item => [
+            env.DB.prepare("INSERT INTO nkg_server_rental_rates (server_id, monthly_cents, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET monthly_cents = excluded.monthly_cents, updated_at = excluded.updated_at").bind(item.id, rentalCents, now),
+            env.DB.prepare("UPDATE nkg_rental_terms SET monthly_cents = ? WHERE mode = 'monthly' AND order_id IN (SELECT id FROM nkg_managed_orders WHERE server_id = ? AND status IN ('pending_admin','active','paused'))").bind(rentalCents, item.id),
+          ]));
+          return response({ ok: true, updated: selected.length, rentalCents, rentalUsdt: (rentalCents / 100).toFixed(2) });
+        }
         if (body.monthlyUsdt != null) {
           const monthlyCents = Math.round(Number(body.monthlyUsdt) * 100), scope = String(body.scope || (body.serverId ? "model" : "")), target = String(body.target || body.serverId || "");
           if (!Number.isSafeInteger(monthlyCents) || monthlyCents < 1 || monthlyCents > 100000000) return response({ error: "Imposta una tariffa mensile valida in USDT." }, 400);
@@ -769,7 +787,6 @@ const worker = {
           const now = new Date().toISOString();
           await env.DB.batch(selected.flatMap(item => [
             env.DB.prepare("INSERT INTO nkg_server_monthly_rates (server_id, monthly_cents, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET monthly_cents = excluded.monthly_cents, updated_at = excluded.updated_at").bind(item.id, monthlyCents, now),
-            env.DB.prepare("UPDATE nkg_rental_terms SET monthly_cents = ? WHERE mode = 'monthly' AND order_id IN (SELECT id FROM nkg_managed_orders WHERE server_id = ? AND status IN ('pending_admin','active','paused'))").bind(monthlyCents, item.id),
           ]));
           return response({ ok: true, updated: selected.length, monthlyCents, monthlyUsdt: (monthlyCents / 100).toFixed(2) });
         }
@@ -789,7 +806,6 @@ const worker = {
             env.DB.prepare("INSERT INTO nkg_operating_rates (server_id, hourly_cents, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET hourly_cents = excluded.hourly_cents, updated_at = excluded.updated_at").bind(item.serverId, item.hourlyCents, now),
             env.DB.prepare("INSERT INTO nkg_operating_rate_precision (server_id, hourly_units, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET hourly_units = excluded.hourly_units, updated_at = excluded.updated_at").bind(item.serverId, item.hourlyUnits, now),
             env.DB.prepare("INSERT INTO nkg_server_monthly_rates (server_id, monthly_cents, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET monthly_cents = excluded.monthly_cents, updated_at = excluded.updated_at").bind(item.serverId, item.monthlyCents, now),
-            env.DB.prepare("UPDATE nkg_rental_terms SET monthly_cents = ? WHERE mode = 'monthly' AND order_id IN (SELECT id FROM nkg_managed_orders WHERE server_id = ? AND status IN ('pending_admin','active','paused'))").bind(item.monthlyCents, item.serverId),
           ]);
           await env.DB.batch(statements);
           return response({ ok: true, updated: updates.length, formula: "tariffa mensile / 720 ore", rates: updates.map(item => ({ server_id: item.serverId, monthlyUsdt: (item.monthlyCents / 100).toFixed(2), hourlyUsdt: formatHourlyRate(item.hourlyUnits) })) });
@@ -825,7 +841,7 @@ const worker = {
       }
 
       if (path === "/api/admin/server-management" && method === "GET") {
-        const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.user_id, o.account_id, a.email, a.display_name, o.server_id, o.price_cents, o.status, o.created_at, rt.mode AS purchase_mode, r.state AS runtime_state, r.total_seconds, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,rp.hourly_units) AS hourly_units, (op.order_id IS NOT NULL) AS rate_override, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_auth_accounts a ON a.account_id = o.account_id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_rental_terms rt ON rt.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status IN ('pending_admin','active','paused') ORDER BY o.created_at DESC LIMIT 500").all();
+        const { results } = await env.DB.prepare("SELECT o.id AS order_id, o.user_id, o.account_id, a.email, a.display_name, o.server_id, o.price_cents, o.status, o.created_at, rt.mode AS purchase_mode, rt.monthly_cents AS rentalMonthlyCents, r.state AS runtime_state, r.total_seconds, COALESCE(op.hourly_cents,p.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,rp.hourly_units) AS hourly_units, (op.order_id IS NOT NULL) AS rate_override, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_auth_accounts a ON a.account_id = o.account_id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_rental_terms rt ON rt.order_id = o.id LEFT JOIN nkg_operating_rates p ON p.server_id = o.server_id LEFT JOIN nkg_operating_rate_precision rp ON rp.server_id = o.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.status IN ('pending_admin','active','paused') ORDER BY o.created_at DESC LIMIT 500").all();
         return response((results || []).map(row => ({ ...row, hourlyUsdt: resolveHourlyRateUnits(row) ? formatHourlyRate(resolveHourlyRateUnits(row)) : null })));
       }
 
@@ -1459,7 +1475,7 @@ const worker = {
       if (!node) return response({ error: "Server non trovato nel catalogo." }, 404);
       const mode = body.mode === "monthly" ? "monthly" : body.mode === "permanent" || body.mode == null ? "permanent" : null;
       if (!mode) return response({ error: "Modalità di acquisto non valida." }, 400);
-      const configuredMonthly = await env.DB.prepare("SELECT monthly_cents FROM nkg_server_monthly_rates WHERE server_id = ?").bind(node.id).first();
+      const configuredMonthly = await env.DB.prepare("SELECT monthly_cents FROM nkg_server_rental_rates WHERE server_id = ?").bind(node.id).first();
       const monthlyCents = Number(configuredMonthly?.monthly_cents ?? Math.round(node.priceCents * 0.05)), chargeCents = mode === "monthly" ? monthlyCents : node.priceCents;
       const energyCreditCents = mode === "permanent" ? Math.round(node.priceCents * 0.05) : 0;
       const now = new Date().toISOString(), orderId = crypto.randomUUID();
@@ -1484,7 +1500,7 @@ const worker = {
         env.DB.prepare("SELECT config_id, earnings_bps, energy_bps FROM nkg_yield_split_config WHERE config_id IN ('entry','pro','enterprise')").all(),
         env.DB.prepare("SELECT earnings_bps, energy_bps FROM nkg_yield_split_config WHERE config_id = ?").bind("global").first(),
         env.DB.prepare("SELECT r.server_id, r.hourly_cents, p.hourly_units FROM nkg_operating_rates r LEFT JOIN nkg_operating_rate_precision p ON p.server_id = r.server_id").all(),
-        env.DB.prepare("SELECT server_id, monthly_cents FROM nkg_server_monthly_rates").all(),
+        env.DB.prepare("SELECT server_id, monthly_cents FROM nkg_server_rental_rates").all(),
       ]);
       const owned = new Map((saved.results || []).map(row => [row.server_id, row.created_at]));
       const yields = Object.fromEntries((yieldRows?.results || []).map(row => [row.tier, Number(row.daily_rate_bps)]));
