@@ -1152,3 +1152,27 @@ html,body{background:#f5f7fb}
  .embedded-admin .admin-table-tools{padding-left:14px;padding-right:14px}
 }
 @media(max-width:420px){.embedded-admin .admin-brand{gap:6px;font-size:11px}.embedded-admin .admin-brand>span:last-child{display:inline-flex}.embedded-admin .admin-page-title h1{font-size:22px}}
+
+/* Expandable server management branches and compact live catalog economics. */
+.embedded-admin .admin-tree-branch{display:grid;gap:3px;min-width:0}
+.embedded-admin .admin-tree-parent{position:relative}
+.embedded-admin .admin-tree-parent::after{content:'＋';margin-left:auto;color:#8fa2c1;font-size:11px}
+.embedded-admin .admin-tree-branch.expanded>.admin-tree-parent::after{content:'−'}
+.embedded-admin .admin-tree-children{display:grid;gap:2px;margin:2px 0 4px 10px;padding-left:9px;border-left:1px solid #344765}
+.embedded-admin .admin-tree-children[hidden]{display:none!important}
+.embedded-admin .admin-tree-children button{min-height:31px;padding:0 9px;color:#aebbd0;font-size:10px;font-weight:550}
+.embedded-admin .admin-tree-children button.active{background:#253f69;color:#fff;box-shadow:none}
+.catalog-card-rates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:10px 0 2px;padding:9px 10px;border:1px solid #e8edf4;border-radius:9px;background:#f8faff}
+.catalog-card-rates>div{min-width:0;display:grid;gap:4px}
+.catalog-card-rates small{color:#8a93a5;font-size:8px;font-weight:750;letter-spacing:.35px;line-height:1.25}
+.catalog-card-rates strong{color:#34415b;font-size:10px;font-weight:750;line-height:1.25;overflow-wrap:anywhere}
+#tokenPanel .token-checkin-button{position:absolute;z-index:1;inset:0;display:block;width:100%;height:100%;padding:0;border:0;border-radius:inherit;background:transparent;appearance:none;cursor:pointer}
+#tokenPanel .token-checkin-button[aria-disabled="true"]{cursor:default}
+#tokenPanel .token-checkin-button .token-checkin-image{pointer-events:none}
+@media(max-width:760px){
+ .embedded-admin .admin-tree-branch{display:grid;flex:0 0 auto;min-width:max-content}
+ .embedded-admin .admin-tree-children{margin-left:5px;padding-left:6px}
+ .catalog-card-rates{gap:4px;padding:8px 7px}
+ .catalog-card-rates small{font-size:7px}
+ .catalog-card-rates strong{font-size:9px}
+}
