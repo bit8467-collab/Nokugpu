@@ -1314,4 +1314,24 @@ html,body{background:#f5f7fb}
 
 .auth-card .forgot-password-link{display:block;margin:12px auto 2px;padding:4px 0;border:0;background:none;color:#4169e7;font-size:12px;font-weight:700;cursor:pointer}
 .embedded-admin .password-reset-code{display:inline-block;padding:5px 8px;border:1px solid #364760;border-radius:7px;background:#0e192a;color:#d8e5ff;font:700 13px ui-monospace,SFMono-Regular,monospace;letter-spacing:.12em}
+
 .embedded-admin .decision-wrap{flex-wrap:wrap}
+/* Availability controls and focused management panels. */
+.availability-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:12px;padding:16px}
+.availability-card{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;min-width:0;padding:16px;border:1px solid #2d3d54;border-radius:14px;background:linear-gradient(145deg,#19283e,#121e31);box-shadow:inset 0 1px #ffffff08,0 8px 20px #0002}
+.availability-card h3{margin:5px 0;color:#edf3fc;font:750 15px/1.3 Manrope,sans-serif}
+.availability-card p{margin:0;color:#aab7ca;font-size:10px;line-height:1.45}
+.availability-card>.eyebrow{color:#91a6c4;font-size:8px}
+.availability-card .status{justify-self:end;white-space:nowrap}
+.availability-card button{grid-column:1/-1;justify-self:start;min-height:34px;padding:0 12px}
+#serverManagementPanel>.panel-head{padding-left:16px!important;padding-right:16px!important}
+#serverManagementPanel .server-management-controls{border:1px solid #34445b!important;background:linear-gradient(145deg,#19283e,#121e31)!important;box-shadow:inset 0 1px #ffffff09,0 8px 18px #0002}
+.home-image-section{margin-top:26px}
+.home-image-carousel{height:170px;border-color:#dfe6f1;border-radius:17px;box-shadow:0 10px 26px #172b4d18,inset 0 1px #fff;touch-action:pan-y;cursor:grab}
+.home-image-carousel:active{cursor:grabbing}
+@media(max-width:520px){.home-image-carousel{height:145px}}
+.app-shell .page-content{scrollbar-gutter:stable}
+.app-shell .page-intro h1{letter-spacing:-.8px}
+.app-shell .panel,.app-shell .profile-card,.app-shell .wallet-form-card,.app-shell .empty-state{border-radius:16px}
+@media(max-width:620px){.availability-grid{grid-template-columns:1fr;padding:12px}.availability-card{padding:14px}}
+

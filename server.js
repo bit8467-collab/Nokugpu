@@ -508,6 +508,18 @@ const worker = {
         return response({ ok: true, otp, expiresAt });
       }
 
+      if (path === "/api/admin/catalog-availability" && (method === "GET" || method === "POST")) {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS nkg_catalog_availability (server_id TEXT PRIMARY KEY, available INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)").run();
+        if (method === "POST") {
+          let body; try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
+          const serverId = String(body.serverId || ""), available = body.available;
+          if (!CATALOG.some(item => item.id === serverId) || typeof available !== "boolean") return response({ error: "Server o disponibilità non validi." }, 400);
+          await env.DB.prepare("INSERT INTO nkg_catalog_availability (server_id, available, updated_at) VALUES (?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET available = excluded.available, updated_at = excluded.updated_at").bind(serverId, available ? 1 : 0, new Date().toISOString()).run();
+        }
+        const { results } = await env.DB.prepare("SELECT server_id, available FROM nkg_catalog_availability").all();
+        const availability = new Map((results || []).map(row => [row.server_id, Number(row.available) === 1]));
+        return response(CATALOG.map(item => ({ id: item.id, name: item.name, region: item.region, available: availability.get(item.id) !== false })));
+      }
       if (path === "/api/admin/me" && method === "GET") return response({ ok: true, user: renderAdmin ? { id: adminAccount.account_id, email: adminAccount.email, displayName: adminAccount.display_name, createdAt: adminAccount.created_at } : await accountView(env, adminAccount) });
       if (path === "/api/admin/support/conversations" && method === "GET") {
         const { results } = await env.DB.prepare("SELECT a.account_id, a.user_id, a.display_name, a.email, (SELECT sm.message FROM nkg_support_messages sm WHERE sm.account_id = a.account_id ORDER BY sm.created_at DESC, sm.id DESC LIMIT 1) AS last_message, (SELECT sm.created_at FROM nkg_support_messages sm WHERE sm.account_id = a.account_id ORDER BY sm.created_at DESC, sm.id DESC LIMIT 1) AS last_message_at, (SELECT COUNT(*) FROM nkg_support_messages sm WHERE sm.account_id = a.account_id AND sm.sender_role = 'user' AND sm.read_by_admin = 0) AS unread_count FROM nkg_auth_accounts a WHERE EXISTS (SELECT 1 FROM nkg_support_messages sm WHERE sm.account_id = a.account_id) ORDER BY last_message_at DESC LIMIT 100").all();
@@ -1531,6 +1543,9 @@ const worker = {
       try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
       const node = CATALOG.find(item => item.id === body.serverId);
       if (!node) return response({ error: "Server non trovato nel catalogo." }, 404);
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS nkg_catalog_availability (server_id TEXT PRIMARY KEY, available INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)").run();
+      const availability = await env.DB.prepare("SELECT available FROM nkg_catalog_availability WHERE server_id = ?").bind(node.id).first();
+      if (availability && Number(availability.available) !== 1) return response({ error: "Questo server non è attualmente disponibile per acquisto o noleggio." }, 409);
       const mode = body.mode === "monthly" ? "monthly" : body.mode === "permanent" || body.mode == null ? "permanent" : null;
       if (!mode) return response({ error: "Modalità di acquisto non valida." }, 400);
       await ensureModeSettings(env);
@@ -1556,15 +1571,18 @@ const worker = {
     if (path === "/api/servers" && method === "GET") {
       await ensureModeSettings(env);
       const mode=url.searchParams.get("mode")==="monthly"?"monthly":"purchased";
-      const [saved,yieldRows,splitRows,rateRows,priceRows]=await Promise.all([
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS nkg_catalog_availability (server_id TEXT PRIMARY KEY, available INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)").run();
+      const [saved,yieldRows,splitRows,rateRows,priceRows,availabilityRows]=await Promise.all([
         env.DB.prepare("SELECT server_id,MAX(created_at) AS created_at FROM nkg_managed_orders WHERE account_id=? AND sandbox=0 AND status!='rejected' GROUP BY server_id ORDER BY created_at DESC LIMIT 50").bind(account.account_id).all(),
         env.DB.prepare("SELECT tier,daily_rate_bps FROM nkg_mode_daily_yield_rates WHERE mode=?").bind(mode).all(),
         env.DB.prepare("SELECT tier,earnings_bps,energy_bps FROM nkg_mode_yield_split_config WHERE mode=?").bind(mode).all(),
         env.DB.prepare("SELECT server_id,hourly_cents,hourly_units,monthly_cents FROM nkg_mode_operating_rates WHERE mode=?").bind(mode).all(),
         env.DB.prepare("SELECT mode,server_id,price_cents FROM nkg_mode_catalog_prices WHERE mode IN ('purchased','monthly')").all(),
+        env.DB.prepare("SELECT server_id,available FROM nkg_catalog_availability").all(),
       ]);
+      const availability=new Map((availabilityRows?.results||[]).map(row=>[row.server_id,Number(row.available)===1]));
       const owned=new Map((saved.results||[]).map(row=>[row.server_id,row.created_at])),yields=Object.fromEntries((yieldRows?.results||[]).map(row=>[row.tier,Number(row.daily_rate_bps)])),splits=Object.fromEntries((splitRows?.results||[]).map(row=>[row.tier,{earnings:Number(row.earnings_bps),energy:Number(row.energy_bps)}])),rates=new Map((rateRows?.results||[]).map(row=>[row.server_id,row])),prices=new Map((priceRows?.results||[]).map(row=>[row.mode+':'+row.server_id,Number(row.price_cents)]));
-      return response(CATALOG.map(node=>{const rate=rates.get(node.id),units=rate?.hourly_units||null,purchasePrice=prices.get('purchased:'+node.id)??node.priceCents,rentalPrice=prices.get('monthly:'+node.id)??Math.round(node.priceCents*.05),price=mode==='monthly'?rentalPrice:purchasePrice;return {...node,priceCents:price,purchasePriceCents:purchasePrice,rentalCents:rentalPrice,monthlyCents:rentalPrice,operatingMonthlyCents:Number(rate?.monthly_cents)||0,dailyRateBps:yields[node.group]??node.dailyRateBps,earningsShareBps:splits[node.group]?.earnings??7000,energyShareBps:splits[node.group]?.energy??3000,hourlyUsdt:units?formatHourlyRate(units):Number(rate?.hourly_cents)>0?formatHourlyRate(legacyRateUnits(rate.hourly_cents)):null,saved:owned.has(node.id),savedAt:owned.get(node.id)||null};}));
+      return response(CATALOG.map(node=>{const rate=rates.get(node.id),units=rate?.hourly_units||null,purchasePrice=prices.get('purchased:'+node.id)??node.priceCents,rentalPrice=prices.get('monthly:'+node.id)??Math.round(node.priceCents*.05),price=mode==='monthly'?rentalPrice:purchasePrice;return {...node,available:availability.get(node.id)!==false,priceCents:price,purchasePriceCents:purchasePrice,rentalCents:rentalPrice,monthlyCents:rentalPrice,operatingMonthlyCents:Number(rate?.monthly_cents)||0,dailyRateBps:yields[node.group]??node.dailyRateBps,earningsShareBps:splits[node.group]?.earnings??7000,energyShareBps:splits[node.group]?.energy??3000,hourlyUsdt:units?formatHourlyRate(units):Number(rate?.hourly_cents)>0?formatHourlyRate(legacyRateUnits(rate.hourly_cents)):null,saved:owned.has(node.id),savedAt:owned.get(node.id)||null};}));
     }
 
     if (path === "/api/servers/mine" && method === "GET") {
