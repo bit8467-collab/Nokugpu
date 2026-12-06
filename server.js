@@ -57,7 +57,11 @@ CREATE INDEX IF NOT EXISTS nkg_kyc_requests_user ON nkg_kyc_requests (user_id, a
 CREATE TABLE IF NOT EXISTS nkg_kyc_details (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, first_name TEXT NOT NULL, last_name TEXT NOT NULL, birth_date TEXT NOT NULL, nationality TEXT NOT NULL, document_type TEXT NOT NULL, document_number TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS nkg_kyc_details_user ON nkg_kyc_details (user_id, account_id);
 CREATE TABLE IF NOT EXISTS nkg_kyc_documents (account_id TEXT NOT NULL, user_id TEXT NOT NULL, document_kind TEXT NOT NULL, chunk_index INTEGER NOT NULL, content BLOB NOT NULL, PRIMARY KEY (account_id, document_kind, chunk_index));
-CREATE INDEX IF NOT EXISTS nkg_kyc_documents_user ON nkg_kyc_documents (user_id, account_id);`;
+CREATE INDEX IF NOT EXISTS nkg_kyc_documents_user ON nkg_kyc_documents (user_id, account_id);
+CREATE TABLE IF NOT EXISTS nkg_password_reset_requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, email TEXT NOT NULL, display_name TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, otp_salt TEXT, otp_hash TEXT, otp_expires_at TEXT, otp_attempts INTEGER NOT NULL DEFAULT 0, completed_at TEXT, completion_key TEXT);
+CREATE INDEX IF NOT EXISTS nkg_password_reset_requests_user ON nkg_password_reset_requests (user_id, created_at);
+CREATE INDEX IF NOT EXISTS nkg_password_reset_requests_status ON nkg_password_reset_requests (status, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS nkg_password_reset_one_active ON nkg_password_reset_requests (user_id) WHERE status IN ('pending','otp_generated');`;
 
 function hex(bytes) { return Array.from(bytes).map(value => value.toString(16).padStart(2, "0")).join(""); }
 function unhex(value) { return new Uint8Array((value.match(/.{2}/g) || []).map(pair => parseInt(pair, 16))); }
@@ -485,6 +489,25 @@ const worker = {
         if (!adminRole) return response({ error: "Accesso amministrativo non autorizzato." }, 403);
       }
       visitorId = adminAccount.user_id;
+      if (path === "/api/admin/password-reset" && method === "GET") {
+        const now = new Date().toISOString(), cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+        await env.DB.prepare("UPDATE nkg_password_reset_requests SET status = 'expired', otp_hash = NULL, otp_salt = NULL WHERE (status = 'pending' AND created_at < ?) OR (status = 'otp_generated' AND (otp_expires_at IS NULL OR otp_expires_at <= ?))").bind(cutoff, now).run();
+        const { results } = await env.DB.prepare("SELECT r.id, r.user_id, r.account_id, r.email, r.display_name, r.status, r.created_at, r.otp_expires_at, a.created_at AS account_created_at, COALESCE(p.public_id, '') AS public_id FROM nkg_password_reset_requests r JOIN nkg_auth_accounts a ON a.account_id = r.account_id LEFT JOIN nkg_public_account_ids p ON p.account_id = r.account_id AND p.user_id = r.user_id WHERE r.status = 'pending' OR (r.status = 'otp_generated' AND r.otp_expires_at > ?) ORDER BY r.created_at DESC LIMIT 200").bind(now).all();
+        return response(results || []);
+      }
+      const passwordResetOtpMatch = path.match(/^\/api\/admin\/password-reset\/([a-f0-9-]{36})\/otp$/i);
+      if (passwordResetOtpMatch && method === "POST") {
+        const requestId = passwordResetOtpMatch[1];
+        const now = new Date().toISOString(), cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+        const target = await env.DB.prepare("SELECT id FROM nkg_password_reset_requests WHERE id = ? AND ((status = 'pending' AND created_at >= ?) OR (status = 'otp_generated' AND otp_expires_at > ?))").bind(requestId, cutoff, now).first();
+        if (!target) return response({ error: "Richiesta non disponibile o già completata." }, 404);
+        const otp = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0"), salt = randomHex(16), otpHash = await passwordDigest(otp, salt);
+        const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+        const update = await env.DB.prepare("UPDATE nkg_password_reset_requests SET status = 'otp_generated', otp_salt = ?, otp_hash = ?, otp_expires_at = ?, otp_attempts = 0 WHERE id = ? AND ((status = 'pending' AND created_at >= ?) OR (status = 'otp_generated' AND otp_expires_at > ?))").bind(salt, otpHash, expiresAt, requestId, cutoff, now).run();
+        if (!update?.meta?.changes) return response({ error: "Richiesta non disponibile o già completata." }, 409);
+        return response({ ok: true, otp, expiresAt });
+      }
+
       if (path === "/api/admin/me" && method === "GET") return response({ ok: true, user: renderAdmin ? { id: adminAccount.account_id, email: adminAccount.email, displayName: adminAccount.display_name, createdAt: adminAccount.created_at } : await accountView(env, adminAccount) });
       if (path === "/api/admin/support/conversations" && method === "GET") {
         const { results } = await env.DB.prepare("SELECT a.account_id, a.user_id, a.display_name, a.email, (SELECT sm.message FROM nkg_support_messages sm WHERE sm.account_id = a.account_id ORDER BY sm.created_at DESC, sm.id DESC LIMIT 1) AS last_message, (SELECT sm.created_at FROM nkg_support_messages sm WHERE sm.account_id = a.account_id ORDER BY sm.created_at DESC, sm.id DESC LIMIT 1) AS last_message_at, (SELECT COUNT(*) FROM nkg_support_messages sm WHERE sm.account_id = a.account_id AND sm.sender_role = 'user' AND sm.read_by_admin = 0) AS unread_count FROM nkg_auth_accounts a WHERE EXISTS (SELECT 1 FROM nkg_support_messages sm WHERE sm.account_id = a.account_id) ORDER BY last_message_at DESC LIMIT 100").all();
@@ -1083,6 +1106,49 @@ const worker = {
       }
       const session = await issueSession(env, account.account_id, account.user_id);
       return response({ ...session, user: await accountView(env, account) }, 200);
+    }
+
+    if (path === "/api/auth/password-reset/request" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Inserisci un indirizzo email valido." }, 400); }
+      const email = String(body.email || "").trim().toLowerCase();
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response({ error: "Inserisci un indirizzo email valido." }, 400);
+      const accepted = { ok: true, message: "Se l’account esiste, la richiesta OTP è stata inoltrata all’amministrazione." };
+      const account = await env.DB.prepare("SELECT account_id, user_id, email, display_name FROM nkg_auth_accounts WHERE email = ?").bind(email).first();
+      if (!account) return response(accepted);
+      const now = new Date().toISOString(), cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+      await env.DB.prepare("UPDATE nkg_password_reset_requests SET status = 'expired', otp_hash = NULL, otp_salt = NULL WHERE user_id = ? AND status IN ('pending','otp_generated') AND ((status = 'pending' AND created_at < ?) OR (status = 'otp_generated' AND (otp_expires_at IS NULL OR otp_expires_at <= ?)))").bind(account.user_id, cutoff, now).run();
+      const active = await env.DB.prepare("SELECT id FROM nkg_password_reset_requests WHERE user_id = ? AND status IN ('pending','otp_generated') AND ((status = 'pending' AND created_at >= ?) OR (status = 'otp_generated' AND otp_expires_at > ?)) LIMIT 1").bind(account.user_id, cutoff, now).first();
+      if (active) return response(accepted);
+      try { await env.DB.prepare("INSERT INTO nkg_password_reset_requests (id, user_id, account_id, email, display_name, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)").bind(crypto.randomUUID(), account.user_id, account.account_id, account.email, account.display_name, now).run(); }
+      catch (error) { if (!String(error.message).toLowerCase().includes("unique")) throw error; }
+      return response(accepted);
+    }
+
+    if (path === "/api/auth/password-reset/complete" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Codice OTP o dati non validi." }, 400); }
+      const email = String(body.email || "").trim().toLowerCase(), otp = String(body.otp || "").trim(), newPassword = String(body.newPassword || "");
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(otp)) return response({ error: "Codice OTP o dati non validi." }, 400);
+      if (newPassword.length < 10 || newPassword.length > 128) return response({ error: "La password deve contenere da 10 a 128 caratteri." }, 400);
+      const account = await env.DB.prepare("SELECT account_id, user_id FROM nkg_auth_accounts WHERE email = ?").bind(email).first();
+      const now = new Date().toISOString();
+      const reset = account ? await env.DB.prepare("SELECT id, otp_salt, otp_hash, otp_expires_at, otp_attempts FROM nkg_password_reset_requests WHERE account_id = ? AND user_id = ? AND status = 'otp_generated' ORDER BY created_at DESC LIMIT 1").bind(account.account_id, account.user_id).first() : null;
+      if (!reset || !reset.otp_expires_at || reset.otp_expires_at <= now || Number(reset.otp_attempts) >= 5) return response({ error: "Codice OTP non valido o scaduto." }, 400);
+      const suppliedHash = await passwordDigest(otp, reset.otp_salt || "");
+      if (!sameHash(suppliedHash, reset.otp_hash)) {
+        await env.DB.prepare("UPDATE nkg_password_reset_requests SET otp_attempts = otp_attempts + 1, status = CASE WHEN otp_attempts + 1 >= 5 THEN 'locked' ELSE status END, otp_hash = CASE WHEN otp_attempts + 1 >= 5 THEN NULL ELSE otp_hash END, otp_salt = CASE WHEN otp_attempts + 1 >= 5 THEN NULL ELSE otp_salt END WHERE id = ? AND status = 'otp_generated'").bind(reset.id).run();
+        return response({ error: "Codice OTP non valido o scaduto." }, 400);
+      }
+      const salt = randomHex(16), passwordHash = await passwordDigest(newPassword, salt), completionKey = crypto.randomUUID();
+      const results = await env.DB.batch([
+        env.DB.prepare("UPDATE nkg_password_reset_requests SET status = 'completed', completed_at = ?, completion_key = ?, otp_hash = NULL, otp_salt = NULL WHERE id = ? AND status = 'otp_generated' AND otp_hash = ? AND otp_expires_at > ? AND otp_attempts < 5").bind(now, completionKey, reset.id, reset.otp_hash, now),
+        env.DB.prepare("UPDATE nkg_auth_accounts SET password_salt = ?, password_hash = ? WHERE account_id = ? AND user_id = ? AND EXISTS (SELECT 1 FROM nkg_password_reset_requests WHERE id = ? AND status = 'completed' AND completion_key = ?)").bind(salt, passwordHash, account.account_id, account.user_id, reset.id, completionKey),
+        env.DB.prepare("DELETE FROM nkg_auth_sessions WHERE account_id = ? AND EXISTS (SELECT 1 FROM nkg_password_reset_requests WHERE id = ? AND status = 'completed' AND completion_key = ?)").bind(account.account_id, reset.id, completionKey),
+        env.DB.prepare("DELETE FROM nkg_webauthn_challenges WHERE account_id = ? AND EXISTS (SELECT 1 FROM nkg_password_reset_requests WHERE id = ? AND status = 'completed' AND completion_key = ?)").bind(account.account_id, reset.id, completionKey),
+      ]);
+      if (!results?.[0]?.meta?.changes) return response({ error: "Codice OTP non valido o scaduto." }, 400);
+      return response({ ok: true });
     }
 
     if (path === "/api/auth/register" && method === "POST") {

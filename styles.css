@@ -1262,3 +1262,56 @@ html,body{background:#f5f7fb}
 .kyc-submit{box-shadow:0 9px 20px #426ef02b,inset 0 1px #ffffff35}
 @media(prefers-reduced-motion:reduce){.kyc-photo-field:hover{transform:none}}
 .kyc-upload-button{position:relative;display:flex;align-items:center;justify-content:center;min-height:35px;padding:7px 10px;border:1px solid #e2e8f2;border-radius:9px;background:linear-gradient(145deg,#fff,#f4f7fc);color:#405779;font-size:10px;font-weight:700;cursor:pointer;box-shadow:inset 0 1px #fff,0 3px 8px #26385808;transition:border-color .18s ease,background .18s ease,box-shadow .18s ease}.kyc-upload-button:hover{border-color:#aebff0;background:#edf2ff;box-shadow:0 5px 12px #315de012}.kyc-upload-button input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.kyc-upload-button:focus-within{outline:3px solid #8eafff;outline-offset:2px}
+
+/* App-wide polish and compact, task-focused server controls. */
+.app-frame{box-shadow:0 18px 60px #27365714,inset 0 0 0 1px #ffffff80}
+.app-header{border-bottom-color:#e5eaf2;box-shadow:0 7px 22px #2538580a}
+.hero-card{box-shadow:0 18px 34px #20376b26,inset 0 1px #ffffff20}
+.hero-card:after{content:"";position:absolute;inset:0;background:linear-gradient(118deg,#ffffff1b,transparent 31%,transparent 72%,#ffffff0b);pointer-events:none}
+.stat-card,.shortcut-card,.empty-state,.profile-card,.wallet-form-card{box-shadow:0 6px 18px #25385809,inset 0 1px #ffffff}
+.stat-card{border-color:#e8edf4}
+.shortcut-card{transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.shortcut-card:hover{transform:translateY(-2px);border-color:#d6e0f1;box-shadow:0 11px 24px #25385812}
+.primary-button{background:linear-gradient(135deg,#426ef0,#315de0);box-shadow:0 9px 20px #426ef02d,inset 0 1px #ffffff40}
+.bottom-nav{box-shadow:0 -7px 22px #25385808}
+.active-server-shortcuts{display:flex;align-items:center;gap:7px}
+.active-server-shortcuts button{width:28px;height:27px;display:grid;place-items:center;padding:5px;border:1px solid #e3e9f3;border-radius:8px;background:linear-gradient(145deg,#fff,#f3f6fc);color:#6178ac;cursor:pointer;box-shadow:inset 0 1px #fff,0 3px 8px #2538580a;transition:transform .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease}
+.active-server-shortcuts button svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.active-server-shortcuts button:hover,.active-server-shortcuts button:focus-visible{border-color:#9eb3fa;color:#315de0;transform:translateY(-1px);box-shadow:0 5px 12px #315de019}
+.server-directory-page .page-intro{padding-bottom:12px;border-bottom:1px solid #e8edf4;margin-bottom:14px}
+.my-server-view-shortcuts{width:max-content;max-width:100%;margin:0 1px 14px;padding:5px 7px;border:1px solid #e8edf4;border-radius:11px;background:linear-gradient(145deg,#fff,#f8faff);box-shadow:0 4px 12px #25385808}
+.server-directory-empty{min-height:180px}
+/* Server operations: reduce form bulk and separate selection, pricing and records. */
+#serverManagementPanel{overflow:hidden;border-radius:12px!important}
+#serverManagementPanel>.panel-head{min-height:48px!important;padding:9px 13px!important}
+#serverManagementPanel>.panel-head h2{font-size:14px!important;letter-spacing:-.15px}
+#serverManagementPanel>.panel-note{margin:9px 13px!important;max-width:1000px;font-size:10px!important;line-height:1.45!important}
+#serverManagementPanel .server-management-controls{display:grid!important;grid-template-columns:minmax(150px,.8fr) minmax(220px,1.25fr) minmax(220px,1fr)!important;gap:8px!important;align-items:end!important;margin:10px 13px!important;padding:10px!important;border-radius:10px!important}
+#serverManagementPanel .server-management-controls label{gap:5px!important;font-size:9px!important;line-height:1.25}
+#serverManagementPanel .server-management-controls select,#serverManagementPanel .server-management-controls input{height:32px!important;margin:0!important;padding:0 8px!important;border-radius:7px!important;font-size:10px!important}
+#serverManagementPanel .server-management-controls label:nth-child(2){gap:5px!important}
+#serverManagementPanel .server-management-actions{display:flex;gap:6px!important;align-items:center;flex-wrap:wrap}
+#serverManagementPanel .server-management-actions .decision{min-height:32px!important;padding:0 9px!important;font-size:9px!important;white-space:nowrap}
+#serverManagementPanel .admin-subsection-head{margin:10px 13px 7px!important;padding:0 0 6px;border-bottom:1px solid #ffffff20}
+#serverManagementPanel .admin-subsection-head h3{margin:2px 0 0;font-size:11px!important;line-height:1.3}
+#serverManagementPanel .server-management-rate{display:grid!important;grid-template-columns:minmax(180px,1fr) auto auto!important;gap:7px!important;align-items:end!important;margin:7px 13px 10px!important;padding:9px!important;border-radius:9px!important}
+#serverManagementPanel .server-management-rate label{gap:5px!important;font-size:9px!important}
+#serverManagementPanel .server-management-rate input{height:32px!important;padding:0 8px!important;font-size:10px!important}
+#serverManagementPanel .server-management-rate .decision{min-height:32px!important;padding:0 10px!important;font-size:9px!important;white-space:nowrap}
+#serverManagementPanel #rentalPricingControls{margin:8px 13px!important;padding:8px!important;border:1px solid #3a4653;border-radius:9px}
+#serverManagementPanel #rentalPricingControls .admin-subsection-head{margin:0 0 6px!important}
+#serverManagementPanel #rentalPricingControls .server-management-rate{margin:0!important;padding:0!important;border:0!important;background:transparent!important}
+#serverManagementPanel #serverManagementHint{margin:4px 13px!important;min-height:0;font-size:10px!important}
+#serverManagementPanel .admin-table-tools{margin:8px 13px!important;padding:7px 9px!important}
+#serverManagementPanel .admin-table-tools input{height:32px!important;font-size:10px!important}
+#serverManagementPanel .table-scroll{margin:0 13px 13px!important;border-radius:8px!important}
+#serverManagementPanel table{min-width:660px!important;font-size:10px!important}
+#serverManagementPanel th,#serverManagementPanel td{padding:7px 8px!important;line-height:1.3!important}
+#serverManagementPanel th{font-size:9px!important;letter-spacing:.2px}
+@media(max-width:920px){#serverManagementPanel .server-management-controls{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}#serverManagementPanel .server-management-actions{grid-column:1/-1}}
+@media(max-width:620px){#serverManagementPanel .server-management-controls,#serverManagementPanel .server-management-rate{grid-template-columns:1fr!important}#serverManagementPanel .server-management-actions{grid-column:auto}#serverManagementPanel .server-management-rate .decision{justify-self:start}#serverManagementPanel>.panel-note{margin:8px 11px!important}#serverManagementPanel .server-management-controls,#serverManagementPanel .server-management-rate,#serverManagementPanel #rentalPricingControls{margin-left:10px!important;margin-right:10px!important}#serverManagementPanel .admin-table-tools{margin-left:10px!important;margin-right:10px!important}#serverManagementPanel .table-scroll{margin-left:10px!important;margin-right:10px!important}}
+@media(prefers-reduced-motion:reduce){.shortcut-card:hover,.active-server-shortcuts button:hover{transform:none}}
+
+.auth-card .forgot-password-link{display:block;margin:12px auto 2px;padding:4px 0;border:0;background:none;color:#4169e7;font-size:12px;font-weight:700;cursor:pointer}
+.embedded-admin .password-reset-code{display:inline-block;padding:5px 8px;border:1px solid #364760;border-radius:7px;background:#0e192a;color:#d8e5ff;font:700 13px ui-monospace,SFMono-Regular,monospace;letter-spacing:.12em}
+.embedded-admin .decision-wrap{flex-wrap:wrap}
