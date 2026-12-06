@@ -1229,3 +1229,36 @@ html,body{background:#f5f7fb}
 }
 
 .catalog-mode-switch{display:flex;align-items:center;gap:6px}.catalog-mode-button{width:32px;height:32px;display:grid;place-items:center;padding:6px;border:1px solid #e0e6ef;border-radius:9px;background:#fff;color:#74819a;cursor:pointer;transition:background .16s,border-color .16s,color .16s,transform .16s}.catalog-mode-button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.catalog-mode-button:hover{border-color:#9eb3fa;color:#426ef0;transform:translateY(-1px)}.catalog-mode-button.active{border-color:#5279ed;background:#edf2ff;color:#315de0;box-shadow:0 2px 7px #315de01c}.catalog-mode-switch .catalog-model-count{margin-left:3px}@media(max-width:500px){.catalog-mode-switch{gap:4px}.catalog-mode-button{width:30px;height:30px;padding:5px}.catalog-mode-switch .catalog-model-count{font-size:9px}}
+
+/* Quiet, premium finish: preserve the established palette while refining depth and hierarchy. */
+.app-header{box-shadow:0 5px 18px #25385808}
+.auth-card,.wallet-form-card,.profile-details{box-shadow:0 12px 32px #2638580a}
+.server-card{position:relative;border-color:#e5eaf2;box-shadow:0 5px 16px #25385809, inset 0 1px #ffffff}
+.server-card:before{content:"";position:absolute;inset:0 12px auto;height:1px;background:linear-gradient(90deg,transparent,#426ef035,transparent);pointer-events:none}
+.server-card:hover{border-color:#d4def1;box-shadow:0 10px 24px #25385812;transform:translateY(-1px);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease}
+.catalog-mode-switch{gap:7px;padding:4px 5px;border:1px solid #e9edf4;border-radius:12px;background:linear-gradient(145deg,#fff,#f8faff);box-shadow:0 4px 12px #25385809}
+.catalog-view-mode,.catalog-tier-mode{display:inline-flex;align-items:center;min-height:25px;padding:0 9px;border:1px solid #dfe7f7;border-radius:999px;background:linear-gradient(135deg,#f7f9ff,#edf2ff);color:#385fc8;font-size:8px;font-weight:800;letter-spacing:.65px;white-space:nowrap}
+.catalog-mode-switch .catalog-model-count{margin-left:2px}
+.catalog-tier-jumps{gap:7px}
+.catalog-tier-jump{width:auto;min-width:70px;height:34px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 8px;border-radius:10px;background:linear-gradient(145deg,#fff,#f4f7fc);box-shadow:0 5px 13px #26385812,inset 0 1px #fff}
+.catalog-tier-jump span{font:800 8px/1 Manrope,sans-serif;letter-spacing:.45px}
+.catalog-tier-jump:hover,.catalog-tier-jump:focus-visible{box-shadow:0 8px 18px #315de01c,inset 0 1px #fff}
+.catalog-tier-page .catalog-title-row{padding-bottom:13px;border-bottom:1px solid #e8edf4}
+.catalog-tier-mode{margin-left:auto;margin-right:8px}
+.purchase-mode.selected{background:linear-gradient(135deg,#f7f9ff,#edf2ff);box-shadow:0 4px 14px #426ef016,inset 0 1px #fff}
+@media(max-width:500px){.catalog-mode-switch{gap:4px;padding:3px}.catalog-view-mode{font-size:7px;padding:0 6px}.catalog-tier-jumps{gap:4px}.catalog-tier-jump{min-width:60px;height:32px;padding:0 5px}.catalog-tier-jump span{font-size:7px}}
+@media(prefers-reduced-motion:reduce){.server-card:hover{transform:none}}
+
+/* Refined finishing details for a more considered, executive interface. */
+.app-header{background-image:linear-gradient(110deg,#fffffffa,#ffffffed 68%,#f7f9ff);box-shadow:0 7px 22px #2538580a}
+.page-intro h1,.kyc-form-wrap h1{letter-spacing:-.9px;text-shadow:0 1px #ffffff}
+.kyc-form-wrap{position:relative;border-color:#e7ebf3;border-radius:18px;background:linear-gradient(145deg,#fff,#fcfdff 72%,#f8faff);box-shadow:0 18px 44px #2638580d,inset 0 1px #fff,0 0 0 5px #426ef006}
+.kyc-form-wrap:after{content:"";position:absolute;top:0;left:8%;right:8%;height:1px;background:linear-gradient(90deg,transparent,#426ef04a,transparent);pointer-events:none}
+.kyc-form .field input,.kyc-form .field select{transition:border-color .18s ease,box-shadow .18s ease,background .18s ease}
+.kyc-form .field input:focus,.kyc-form .field select:focus{border-color:#8da5ed;background:#fff;box-shadow:0 0 0 3px #426ef012;outline:0}
+.kyc-photo-field{border-color:#e8edf4;border-radius:13px;background:linear-gradient(145deg,#fff,#f8faff);box-shadow:inset 0 1px #fff,0 5px 14px #26385808;transition:border-color .18s ease,box-shadow .18s ease,transform .18s ease}
+.kyc-photo-field:hover{border-color:#d4def1;box-shadow:inset 0 1px #fff,0 9px 20px #2638580e;transform:translateY(-1px)}
+.kyc-status:not(:empty){display:inline-flex;align-items:center;min-height:28px;padding:5px 10px;border:1px solid #e4eaf5;border-radius:999px;background:linear-gradient(135deg,#f8faff,#edf2ff);color:#4969bc;font-size:10px;letter-spacing:.15px}
+.kyc-submit{box-shadow:0 9px 20px #426ef02b,inset 0 1px #ffffff35}
+@media(prefers-reduced-motion:reduce){.kyc-photo-field:hover{transform:none}}
+.kyc-upload-button{position:relative;display:flex;align-items:center;justify-content:center;min-height:35px;padding:7px 10px;border:1px solid #e2e8f2;border-radius:9px;background:linear-gradient(145deg,#fff,#f4f7fc);color:#405779;font-size:10px;font-weight:700;cursor:pointer;box-shadow:inset 0 1px #fff,0 3px 8px #26385808;transition:border-color .18s ease,background .18s ease,box-shadow .18s ease}.kyc-upload-button:hover{border-color:#aebff0;background:#edf2ff;box-shadow:0 5px 12px #315de012}.kyc-upload-button input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.kyc-upload-button:focus-within{outline:3px solid #8eafff;outline-offset:2px}
