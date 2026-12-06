@@ -1316,6 +1316,32 @@ html,body{background:#f5f7fb}
 .embedded-admin .password-reset-code{display:inline-block;padding:5px 8px;border:1px solid #364760;border-radius:7px;background:#0e192a;color:#d8e5ff;font:700 13px ui-monospace,SFMono-Regular,monospace;letter-spacing:.12em}
 
 .embedded-admin .decision-wrap{flex-wrap:wrap}
+
+/* Clearer admin rate workflow: monthly budget is the source, hourly is derived. */
+.embedded-admin .rate-config{margin:14px 18px 18px;padding:18px;border:1px solid #30415b;border-radius:15px;background:linear-gradient(145deg,#17263c,#111d30);box-shadow:inset 0 1px #ffffff08,0 10px 24px #0002}
+.embedded-admin .rate-config>div:first-child{gap:7px;padding-bottom:13px;border-bottom:1px solid #30415b}
+.embedded-admin .rate-config b{font-size:14px;letter-spacing:.1px}
+.embedded-admin .rate-config small{max-width:900px;color:#b2bfd1;font-size:11px;line-height:1.6}
+.embedded-admin .rate-form{display:grid;grid-template-columns:minmax(145px,.8fr) minmax(230px,1fr) minmax(290px,1.35fr);gap:12px;align-items:end;margin:15px 0 0}
+.embedded-admin .rate-form>label,.embedded-admin .rate-field-pair label,.embedded-admin .rate-budget-control label{display:grid;gap:7px;min-width:0;color:#c5d0e0;font-size:10px;font-weight:700;line-height:1.35}
+.embedded-admin .rate-form select,.embedded-admin .rate-form input{box-sizing:border-box;width:100%;height:42px;padding:0 11px;border:1px solid #465a77;border-radius:9px;background:#0d192b;color:#f0f5fc;font-size:12px}
+.embedded-admin .rate-server-select{grid-column:1}
+.embedded-admin .rate-field-pair{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;min-width:0}
+.embedded-admin #purchasePriceGroup[hidden],.embedded-admin .rate-form [hidden]{display:none!important}
+.embedded-admin .rate-field-pair .decision,.embedded-admin .rate-budget-control .decision{min-height:42px;padding:0 12px;white-space:nowrap}
+.embedded-admin .rate-budget-control{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;min-width:0;padding:12px;border:1px solid #37516b;border-radius:11px;background:linear-gradient(135deg,#1c3046,#142437)}
+.embedded-admin .rate-form-derived{grid-column:1/-1;margin:0;padding:11px 13px;border:1px solid #314a61;border-radius:10px;background:#0e1b2c;color:#b9d5e2;font-size:11px;font-weight:650;line-height:1.5}
+.embedded-admin #syncRate{grid-column:1/-1;justify-self:end;min-height:37px;padding:0 14px}
+.embedded-admin .rate-list{margin-top:13px;padding-top:10px;border-top:1px solid #30415b;color:#acbbce;font-size:10px;line-height:1.7}
+#serverManagementPanel .server-management-rate{grid-template-columns:minmax(230px,1fr) auto auto;gap:10px;padding:14px;border:1px solid #30415b;border-radius:12px;background:linear-gradient(145deg,#17263c,#111d30)}
+#serverManagementPanel .server-management-rate label{gap:7px;color:#c5d0e0;font-size:10px}
+#serverManagementPanel .server-management-rate input{height:40px!important;border-color:#465a77!important;background:#0d192b!important;color:#f0f5fc!important;font-size:12px!important}
+#serverManagementPanel #serverManagementHint{max-width:900px;margin:8px 16px 15px!important;padding:10px 12px;border-left:2px solid #67c9bf;color:#b9c8dc!important;font-size:11px!important;line-height:1.55!important}
+#serverManagementPanel .admin-subsection-head{margin-top:16px!important;padding:0 0 9px!important;border-bottom:1px solid #30415b}
+#serverManagementPanel .admin-subsection-head .eyebrow{color:#8fa6c3}
+@media(max-width:900px){.embedded-admin .rate-form{grid-template-columns:1fr 1fr}.embedded-admin .rate-budget-control{grid-column:1/-1}}
+@media(max-width:650px){.embedded-admin .rate-form{grid-template-columns:1fr}.embedded-admin .rate-server-select,.embedded-admin .rate-field-pair,.embedded-admin .rate-budget-control,.embedded-admin .rate-form-derived,.embedded-admin #syncRate{grid-column:1}.embedded-admin .rate-field-pair,.embedded-admin .rate-budget-control{grid-template-columns:1fr}.embedded-admin .rate-field-pair .decision,.embedded-admin .rate-budget-control .decision{justify-self:start}.embedded-admin .rate-config{margin:12px 10px;padding:13px}#serverManagementPanel .server-management-rate{grid-template-columns:1fr!important}}
+
 /* Availability controls and focused management panels. */
 .availability-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:12px;padding:16px}
 .availability-card{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;min-width:0;padding:16px;border:1px solid #2d3d54;border-radius:14px;background:linear-gradient(145deg,#19283e,#121e31);box-shadow:inset 0 1px #ffffff08,0 8px 20px #0002}
