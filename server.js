@@ -922,10 +922,12 @@ const worker = {
         if (action === "approve" || action === "reject") {
           if (order.status !== "pending_admin") return response({ error: "Ordine già revisionato." }, 409);
           if (action === "approve") {
-            const rate = await env.DB.prepare("SELECT COALESCE(op.hourly_cents,r.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,p.hourly_units) AS hourly_units FROM nkg_operating_rates r LEFT JOIN nkg_operating_rate_precision p ON p.server_id = r.server_id LEFT JOIN nkg_server_order_rates op ON op.order_id = ? WHERE r.server_id = ?").bind(orderId, order.server_id).first();
+            await ensureModeSettings(env);
+            const rate = await env.DB.prepare("SELECT COALESCE(NULLIF(op.hourly_cents,0), NULLIF(mp.hourly_cents,0), NULLIF(r.hourly_cents,0)) AS hourly_cents, COALESCE(op.hourly_units,mp.hourly_units,p.hourly_units) AS hourly_units FROM (SELECT ? AS server_id) s LEFT JOIN nkg_operating_rates r ON r.server_id=s.server_id LEFT JOIN nkg_operating_rate_precision p ON p.server_id=s.server_id LEFT JOIN nkg_mode_operating_rates mp ON mp.server_id=s.server_id AND mp.mode=? LEFT JOIN nkg_server_order_rates op ON op.order_id=?").bind(order.server_id, order.purchase_mode === "monthly" ? "monthly" : "purchased", orderId).first();
             const wallet = await env.DB.prepare("SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ? AND user_id = ? AND account_id = ?").bind(orderId, order.user_id, order.account_id).first();
-            if (!rate?.hourly_cents) return response({ error: "Definisci prima il costo operativo USDT/ora per questo server." }, 409);
-            if (Number(wallet?.balance_cents || 0) < Number(rate.hourly_cents)) return response({ error: "Il saldo dedicato a questo server deve coprire almeno un’ora operativa." }, 409);
+            const hourlyUnits = resolveHourlyRateUnits(rate), minimumHourlyCents = Number(rate?.hourly_cents || 0) || (hourlyUnits ? minimumHourlyBalanceCents(hourlyUnits) : 0);
+            if (!hourlyUnits || !minimumHourlyCents) return response({ error: "Definisci prima il costo operativo USDT/ora per questo server." }, 409);
+            if (Number(wallet?.balance_cents || 0) < minimumHourlyCents) return response({ error: "Il saldo dedicato a questo server deve coprire almeno un’ora operativa." }, 409);
             const claimId = "order:" + orderId;
             const results = await env.DB.batch([
               env.DB.prepare("INSERT OR IGNORE INTO nkg_admin_reviews (transaction_id, user_id, action, created_at, applied) SELECT ?, ?, 'approve', ?, 0 WHERE EXISTS (SELECT 1 FROM nkg_managed_orders WHERE id = ? AND status = 'pending_admin')").bind(claimId, visitorId, now, orderId),
