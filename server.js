@@ -1706,10 +1706,12 @@ async function startRenderService() {
   const [expressModule, libsqlModule] = await Promise.all([import(expressPackageName), import(libsqlPackageName)]);
   const express = expressModule.default;
   const { createClient } = libsqlModule;
-  const configuredDatabaseUrl = process.env.TURSO_DATABASE_URL || process.env.LIBSQL_URL || process.env.DATABASE_URL || "";
-  const databaseUrl = /^(libsql|https?):\/\//i.test(configuredDatabaseUrl) || /^file:/i.test(configuredDatabaseUrl) ? configuredDatabaseUrl : "file::memory:";
-  if (databaseUrl === "file::memory:") console.warn("Using temporary in-memory database; all Nukogpu data is lost when the Render service restarts.");
-  const authToken = process.env.TURSO_AUTH_TOKEN || process.env.LIBSQL_AUTH_TOKEN || undefined;
+  const databaseUrl = String(process.env.TURSO_DATABASE_URL || process.env.LIBSQL_URL || "").trim();
+  const authToken = String(process.env.TURSO_AUTH_TOKEN || process.env.LIBSQL_AUTH_TOKEN || "").trim();
+  if (!/^libsql:\/\//i.test(databaseUrl) && !/^https:\/\/[^/]+\.turso\.io(?:\/.*)?$/i.test(databaseUrl)) {
+    throw new Error("Set TURSO_DATABASE_URL to the libsql:// Nukogpu database URL.");
+  }
+  if (!authToken) throw new Error("Set TURSO_AUTH_TOKEN in Render before starting the service.");
   const client = createClient({ url: databaseUrl, authToken });
   for (const statement of schema.split(";").map(sql => sql.trim()).filter(Boolean)) await client.execute(statement);
   const env = { DB: renderDatabase(client) };
