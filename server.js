@@ -1716,7 +1716,7 @@ const worker = {
 
     if (path === "/api/servers" && method === "GET") {
       await ensureModeSettings(env);
-      const mode="purchased";
+      const mode=url.searchParams.get("mode")=="monthly"?"monthly":"purchased";
       await env.DB.prepare("CREATE TABLE IF NOT EXISTS nkg_catalog_availability (server_id TEXT PRIMARY KEY, available INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)").run();
       const [saved,yieldRows,splitRows,rateRows,priceRows,availabilityRows]=await Promise.all([
         env.DB.prepare("SELECT server_id,MAX(created_at) AS created_at FROM nkg_managed_orders WHERE account_id=? AND sandbox=0 AND status!='rejected' GROUP BY server_id ORDER BY created_at DESC LIMIT 50").bind(account.account_id).all(),
@@ -1781,15 +1781,16 @@ const worker = {
     if (statsMatch && method === "GET") {
       await billActiveServers(env, visitorId, account.account_id);
       const orderId = statsMatch[1];
-      const order = await env.DB.prepare("SELECT o.id, o.server_id, o.status, o.price_cents, r.state, r.last_billed_at, r.total_seconds, COALESCE(op.hourly_cents,mp.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,mp.hourly_units) AS hourly_units, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_mode_operating_rates mp ON mp.server_id=o.server_id AND mp.mode=CASE WHEN EXISTS (SELECT 1 FROM nkg_rental_terms rtMode WHERE rtMode.order_id=o.id AND rtMode.mode='monthly') THEN 'monthly' ELSE 'purchased' END LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.id = ? AND o.user_id = ? AND o.account_id = ? AND o.sandbox = 0").bind(orderId, visitorId, account.account_id).first();
+      const order = await env.DB.prepare("SELECT o.id, o.server_id, o.status, o.price_cents, rt.mode AS purchase_mode, r.state, r.last_billed_at, r.total_seconds, COALESCE(op.hourly_cents,mp.hourly_cents) AS hourly_cents, COALESCE(op.hourly_units,mp.hourly_units) AS hourly_units, w.balance_cents AS server_balance_cents FROM nkg_managed_orders o LEFT JOIN nkg_rental_terms rt ON rt.order_id=o.id LEFT JOIN nkg_server_runtime r ON r.order_id = o.id LEFT JOIN nkg_mode_operating_rates mp ON mp.server_id=o.server_id AND mp.mode=CASE WHEN rt.mode='monthly' THEN 'monthly' ELSE 'purchased' END LEFT JOIN nkg_server_order_rates op ON op.order_id = o.id LEFT JOIN nkg_server_wallets w ON w.order_id = o.id WHERE o.id = ? AND o.user_id = ? AND o.account_id = ? AND o.sandbox = 0").bind(orderId, visitorId, account.account_id).first();
       if (!order) return response({ error: "Server non trovato." }, 404);
       const product = CATALOG.find(item => item.id === order.server_id);
+      const orderMode = order.purchase_mode === "monthly" ? "monthly" : "purchased";
       const [wallet, costs, yields, configuredYield, configuredSplit] = await Promise.all([
         env.DB.prepare("SELECT energy_cents, earnings_cents FROM nkg_platform_wallets WHERE user_id = ? AND account_id = ?").bind(visitorId, account.account_id).first(),
         env.DB.prepare("SELECT COALESCE(SUM(ABS(amount_cents)),0) AS total FROM nkg_server_wallet_transactions WHERE user_id = ? AND order_id = ? AND kind = 'server_energy_cost'").bind(visitorId, orderId).first(),
         env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS total FROM nkg_wallet_transactions WHERE user_id = ? AND account_id = ? AND kind = 'server_yield' AND reference = ?").bind(visitorId, account.account_id, orderId).first(),
-        env.DB.prepare("SELECT daily_rate_bps FROM nkg_daily_yield_rates WHERE tier = ?").bind(product?.group || "entry").first(),
-        env.DB.prepare("SELECT COALESCE((SELECT earnings_bps FROM nkg_yield_split_config WHERE config_id = ?), (SELECT earnings_bps FROM nkg_yield_split_config WHERE config_id = 'global'), 7000) AS earnings_bps").bind(product?.group || "entry").first(),
+        env.DB.prepare("SELECT daily_rate_bps FROM nkg_mode_daily_yield_rates WHERE mode = ? AND tier = ?").bind(orderMode, product?.group || "entry").first(),
+        env.DB.prepare("SELECT earnings_bps FROM nkg_mode_yield_split_config WHERE mode = ? AND tier = ?").bind(orderMode, product?.group || "entry").first(),
       ]);
       const nowMs = Date.now(), lastMs = Date.parse(order.last_billed_at || ""), elapsed = order.state === "active" && Number.isFinite(lastMs) ? Math.max(0, Math.floor((nowMs-lastMs)/1000)) : 0;
       const rateUnits = resolveHourlyRateUnits(order), rate = Number(order.hourly_cents || 0), dailyRateBps = Number(configuredYield?.daily_rate_bps ?? product?.dailyRateBps ?? 0), earningsShareBps = Number(configuredSplit?.earnings_bps ?? 7000);
