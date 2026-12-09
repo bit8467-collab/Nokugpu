@@ -1421,13 +1421,14 @@ const worker = {
         await env.DB.prepare("INSERT OR IGNORE INTO nkg_invite_codes (user_id, code, created_at) VALUES (?, ?, ?)").bind(visitorId, makeInviteCode(), new Date().toISOString()).run();
         invite = await env.DB.prepare("SELECT code FROM nkg_invite_codes WHERE user_id = ?").bind(visitorId).first();
       }
-      const [level1, level2, wallet, rewards] = await Promise.all([
+      const [level1, level2, wallet, rewards, promotionStats] = await Promise.all([
         env.DB.prepare("SELECT a.display_name AS displayName, a.created_at AS createdAt FROM nkg_referrals r JOIN nkg_auth_accounts a ON a.user_id = r.invitee_user_id WHERE r.inviter_user_id = ? ORDER BY r.created_at DESC LIMIT 200").bind(visitorId).all(),
         env.DB.prepare("SELECT child.display_name AS displayName, child.created_at AS createdAt FROM nkg_referrals second JOIN nkg_referrals first ON first.invitee_user_id = second.inviter_user_id JOIN nkg_auth_accounts child ON child.user_id = second.invitee_user_id WHERE first.inviter_user_id = ? ORDER BY second.created_at DESC LIMIT 500").bind(visitorId).all(),
         env.DB.prepare("SELECT balance_tokens FROM nkg_token_wallets WHERE user_id = ? AND account_id = ?").bind(visitorId, account.account_id).first(),
         env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN tier = 1 THEN token_amount ELSE 0 END), 0) AS direct_tokens, COALESCE(SUM(CASE WHEN tier = 2 THEN token_amount ELSE 0 END), 0) AS second_level_tokens FROM nkg_referral_rewards WHERE user_id = ?").bind(visitorId).first(),
+        env.DB.prepare("SELECT COUNT(DISTINCT CASE WHEN o.id IS NOT NULL THEN team.user_id END) AS active_members, COUNT(o.id) AS active_servers FROM (SELECT invitee_user_id AS user_id FROM nkg_referrals WHERE inviter_user_id = ? UNION SELECT second.invitee_user_id AS user_id FROM nkg_referrals first JOIN nkg_referrals second ON second.inviter_user_id = first.invitee_user_id WHERE first.inviter_user_id = ?) team LEFT JOIN nkg_managed_orders o ON o.user_id = team.user_id AND o.sandbox = 0 AND o.status = 'active'").bind(visitorId, visitorId).first(),
       ]);
-      return response({ inviteCode: invite?.code || "", level1: level1?.results || [], level2: level2?.results || [], balanceTokens: Number(wallet?.balance_tokens || 0), directRewardTokens: Number(rewards?.direct_tokens || 0), secondLevelRewardTokens: Number(rewards?.second_level_tokens || 0) });
+      return response({ inviteCode: invite?.code || "", level1: level1?.results || [], level2: level2?.results || [], balanceTokens: Number(wallet?.balance_tokens || 0), directRewardTokens: Number(rewards?.direct_tokens || 0), secondLevelRewardTokens: Number(rewards?.second_level_tokens || 0), promotion: { activeMembers: Number(promotionStats?.active_members || 0), activeServers: Number(promotionStats?.active_servers || 0) } });
     }
 
     if (path === "/api/notifications" && method === "GET") {
