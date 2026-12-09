@@ -19,7 +19,7 @@ const CATALOG = [
 ];
 const SESSION_DAYS = 30;
 const PBKDF2_ROUNDS = 100000;
-export const schema = `CREATE TABLE IF NOT EXISTS nkg_auth_accounts (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_public_account_ids (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE, public_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_auth_accounts_owner_unique ON nkg_auth_accounts (user_id);\nCREATE TABLE IF NOT EXISTS nkg_account_settings (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, withdrawal_address TEXT NOT NULL DEFAULT '', withdrawal_network TEXT NOT NULL DEFAULT 'BNB', profile_image TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT 'en', updated_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_account_settings_user ON nkg_account_settings (user_id);\nCREATE TABLE IF NOT EXISTS nkg_auth_sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_auth_sessions_account ON nkg_auth_sessions (account_id, expires_at);\nCREATE TABLE IF NOT EXISTS nkg_webauthn_credentials (credential_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, public_key TEXT NOT NULL, sign_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_webauthn_credentials_account ON nkg_webauthn_credentials (account_id);\nCREATE TABLE IF NOT EXISTS nkg_webauthn_challenges (challenge TEXT PRIMARY KEY, account_id TEXT, purpose TEXT NOT NULL, expires_at TEXT NOT NULL, consumed INTEGER NOT NULL DEFAULT 0);\nCREATE INDEX IF NOT EXISTS nkg_webauthn_challenges_expiry ON nkg_webauthn_challenges (expires_at);\nCREATE TABLE IF NOT EXISTS nkg_support_messages (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, sender_role TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL, read_by_user INTEGER NOT NULL DEFAULT 0, read_by_admin INTEGER NOT NULL DEFAULT 0);\nCREATE INDEX IF NOT EXISTS nkg_support_messages_thread ON nkg_support_messages (account_id, created_at, id);\nCREATE INDEX IF NOT EXISTS nkg_support_messages_unread ON nkg_support_messages (account_id, sender_role, read_by_admin, created_at);\nCREATE INDEX IF NOT EXISTS nkg_support_messages_admin_unread ON nkg_support_messages (sender_role, read_by_admin, created_at);\nCREATE TABLE IF NOT EXISTS nkg_admin_users (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_invite_codes (user_id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_referrals (invitee_user_id TEXT PRIMARY KEY, inviter_user_id TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_referrals_inviter ON nkg_referrals (inviter_user_id, created_at);\nCREATE TABLE IF NOT EXISTS nkg_account_servers (user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, account_id, server_id));\nCREATE INDEX IF NOT EXISTS nkg_account_servers_account ON nkg_account_servers (account_id, server_id);\nCREATE TABLE IF NOT EXISTS nkg_wallets (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, balance_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_wallet_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, network TEXT, reference TEXT, destination TEXT, status TEXT NOT NULL, sandbox INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_wallet_tx_owner ON nkg_wallet_transactions (user_id, created_at);\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_wallet_chain_ref ON nkg_wallet_transactions (network, reference) WHERE reference IS NOT NULL;\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_wallet_testcredit_once ON nkg_wallet_transactions (user_id, account_id, kind) WHERE kind = 'test_credit';\nCREATE TABLE IF NOT EXISTS nkg_managed_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, price_cents INTEGER NOT NULL, status TEXT NOT NULL, sandbox INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_managed_orders_owner ON nkg_managed_orders (user_id, created_at);\nDROP INDEX IF EXISTS nkg_managed_orders_one_open;\nCREATE INDEX IF NOT EXISTS nkg_managed_orders_owner_server ON nkg_managed_orders (user_id, account_id, server_id, created_at);\nCREATE INDEX IF NOT EXISTS nkg_managed_orders_status ON nkg_managed_orders (status);\nCREATE TABLE IF NOT EXISTS nkg_test_yield_state (user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, principal_cents INTEGER NOT NULL, daily_rate_bps INTEGER NOT NULL, last_accrual_at TEXT NOT NULL, PRIMARY KEY (user_id, account_id, server_id));\nCREATE INDEX IF NOT EXISTS nkg_yield_account ON nkg_test_yield_state (user_id, account_id);
+export const schema = `CREATE TABLE IF NOT EXISTS nkg_auth_accounts (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_public_account_ids (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE, public_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_auth_accounts_owner_unique ON nkg_auth_accounts (user_id);\nCREATE TABLE IF NOT EXISTS nkg_account_settings (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, withdrawal_address TEXT NOT NULL DEFAULT '', withdrawal_network TEXT NOT NULL DEFAULT 'BNB', profile_image TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT 'en', updated_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_account_settings_user ON nkg_account_settings (user_id);\nCREATE TABLE IF NOT EXISTS nkg_account_locations (account_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, city TEXT NOT NULL DEFAULT '', region TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '', country_code TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_account_locations_user ON nkg_account_locations (user_id);\nCREATE TABLE IF NOT EXISTS nkg_admin_automations (setting_id TEXT PRIMARY KEY, auto_server_activation INTEGER NOT NULL DEFAULT 0, auto_chain_verification INTEGER NOT NULL DEFAULT 0, updated_by TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);\nINSERT OR IGNORE INTO nkg_admin_automations (setting_id, auto_server_activation, auto_chain_verification, updated_by, updated_at) VALUES ('global', 0, 0, '', CURRENT_TIMESTAMP);\nCREATE TABLE IF NOT EXISTS nkg_chain_verification_checks (transaction_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, last_checked_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_chain_verification_user ON nkg_chain_verification_checks (user_id, last_checked_at);\nCREATE TABLE IF NOT EXISTS nkg_auth_sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_auth_sessions_account ON nkg_auth_sessions (account_id, expires_at);\nCREATE TABLE IF NOT EXISTS nkg_webauthn_credentials (credential_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, public_key TEXT NOT NULL, sign_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_webauthn_credentials_account ON nkg_webauthn_credentials (account_id);\nCREATE TABLE IF NOT EXISTS nkg_webauthn_challenges (challenge TEXT PRIMARY KEY, account_id TEXT, purpose TEXT NOT NULL, expires_at TEXT NOT NULL, consumed INTEGER NOT NULL DEFAULT 0);\nCREATE INDEX IF NOT EXISTS nkg_webauthn_challenges_expiry ON nkg_webauthn_challenges (expires_at);\nCREATE TABLE IF NOT EXISTS nkg_support_messages (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, sender_role TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL, read_by_user INTEGER NOT NULL DEFAULT 0, read_by_admin INTEGER NOT NULL DEFAULT 0);\nCREATE INDEX IF NOT EXISTS nkg_support_messages_thread ON nkg_support_messages (account_id, created_at, id);\nCREATE INDEX IF NOT EXISTS nkg_support_messages_unread ON nkg_support_messages (account_id, sender_role, read_by_admin, created_at);\nCREATE INDEX IF NOT EXISTS nkg_support_messages_admin_unread ON nkg_support_messages (sender_role, read_by_admin, created_at);\nCREATE TABLE IF NOT EXISTS nkg_admin_users (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_invite_codes (user_id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_referrals (invitee_user_id TEXT PRIMARY KEY, inviter_user_id TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_referrals_inviter ON nkg_referrals (inviter_user_id, created_at);\nCREATE TABLE IF NOT EXISTS nkg_account_servers (user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, account_id, server_id));\nCREATE INDEX IF NOT EXISTS nkg_account_servers_account ON nkg_account_servers (account_id, server_id);\nCREATE TABLE IF NOT EXISTS nkg_wallets (user_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, balance_cents INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS nkg_wallet_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, network TEXT, reference TEXT, destination TEXT, status TEXT NOT NULL, sandbox INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_wallet_tx_owner ON nkg_wallet_transactions (user_id, created_at);\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_wallet_chain_ref ON nkg_wallet_transactions (network, reference) WHERE reference IS NOT NULL;\nCREATE UNIQUE INDEX IF NOT EXISTS nkg_wallet_testcredit_once ON nkg_wallet_transactions (user_id, account_id, kind) WHERE kind = 'test_credit';\nCREATE TABLE IF NOT EXISTS nkg_managed_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, price_cents INTEGER NOT NULL, status TEXT NOT NULL, sandbox INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS nkg_managed_orders_owner ON nkg_managed_orders (user_id, created_at);\nDROP INDEX IF EXISTS nkg_managed_orders_one_open;\nCREATE INDEX IF NOT EXISTS nkg_managed_orders_owner_server ON nkg_managed_orders (user_id, account_id, server_id, created_at);\nCREATE INDEX IF NOT EXISTS nkg_managed_orders_status ON nkg_managed_orders (status);\nCREATE TABLE IF NOT EXISTS nkg_test_yield_state (user_id TEXT NOT NULL, account_id TEXT NOT NULL, server_id TEXT NOT NULL, principal_cents INTEGER NOT NULL, daily_rate_bps INTEGER NOT NULL, last_accrual_at TEXT NOT NULL, PRIMARY KEY (user_id, account_id, server_id));\nCREATE INDEX IF NOT EXISTS nkg_yield_account ON nkg_test_yield_state (user_id, account_id);
 CREATE INDEX IF NOT EXISTS nkg_wallet_tx_admin_queue ON nkg_wallet_transactions (kind, created_at);
 CREATE INDEX IF NOT EXISTS nkg_wallet_tx_status ON nkg_wallet_transactions (status, kind);
 CREATE TABLE IF NOT EXISTS nkg_admin_reviews (transaction_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, action TEXT NOT NULL, created_at TEXT NOT NULL, applied INTEGER NOT NULL DEFAULT 0);
@@ -325,6 +325,82 @@ async function ensureModeSettings(env) {
   if (inserts.length) await env.DB.batch(inserts);
 }
 
+async function verifyDepositOnchain(env, tx) {
+  try {
+    const addressRow = await env.DB.prepare("SELECT address FROM nkg_wallet_deposit_addresses WHERE network = ?").bind(tx.network).first();
+    const recipient = String(addressRow?.address || "").trim();
+    const cents = BigInt(Number(tx.amount_cents || 0));
+    if (!recipient || cents <= 0n) return false;
+    if (tx.network === "BNB") {
+      if (!/^0x[0-9a-f]{40}$/i.test(recipient)) return false;
+      const hash = String(tx.reference || "").replace(/^0x/i, "");
+      const rpc = async (method, params) => {
+        const response = await fetch("https://bsc-dataseed.binance.org/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(8000) });
+        if (!response.ok) throw new Error("BNB RPC unavailable");
+        const data = await response.json();
+        if (data.error) throw new Error("BNB RPC error");
+        return data.result;
+      };
+      const [receipt, latestHex] = await Promise.all([rpc("eth_getTransactionReceipt", ["0x" + hash]), rpc("eth_blockNumber", [])]);
+      if (!receipt || String(receipt.status).toLowerCase() !== "0x1" || !receipt.blockNumber) return false;
+      const confirmations = BigInt(latestHex) - BigInt(receipt.blockNumber) + 1n;
+      if (confirmations < 15n) return false;
+      const token = "0x55d398326f99059ff775485246999027b3197955";
+      const transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+      const expected = cents * 10000000000000000n;
+      return (receipt.logs || []).some(log => String(log.address || "").toLowerCase() === token && String(log.topics?.[0] || "").toLowerCase() === transferTopic && String(log.topics?.[2] || "").slice(-40).toLowerCase() === recipient.slice(2).toLowerCase() && BigInt(log.data || "0x0") === expected);
+    }
+    if (tx.network === "TRC20") {
+      if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(recipient)) return false;
+      const hash = String(tx.reference || "").replace(/^0x/i, "");
+      const response = await fetch("https://api.trongrid.io/v1/transactions/" + encodeURIComponent(hash) + "/events?only_confirmed=true&limit=200", { headers: { accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error("TRON API unavailable");
+      const payload = await response.json();
+      const expected = cents * 10000n;
+      return (payload.data || []).some(event => String(event.event_name || "") === "Transfer" && String(event.contract_address || "") === "TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj" && String(event.result?.to || "") === recipient && BigInt(String(event.result?.value || "0")) === expected);
+    }
+  } catch (error) {
+    console.warn("On-chain deposit check unavailable", tx.network, error?.message || error);
+  }
+  return false;
+}
+async function processDepositOnchainCheck(env, tx) {
+  const now = new Date().toISOString();
+  await env.DB.prepare("INSERT INTO nkg_chain_verification_checks (transaction_id, user_id, last_checked_at) VALUES (?, ?, ?) ON CONFLICT(transaction_id) DO UPDATE SET last_checked_at = excluded.last_checked_at").bind(tx.id, tx.user_id, now).run();
+  const verified = await verifyDepositOnchain(env, tx);
+  if (verified) await env.DB.prepare("UPDATE nkg_wallet_transactions SET status = 'chain_verified' WHERE id = ? AND status = 'pending_verification'").bind(tx.id).run();
+  return verified;
+}
+async function verifyPendingDeposits(env) {
+  const settings = await env.DB.prepare("SELECT auto_chain_verification FROM nkg_admin_automations WHERE setting_id = 'global'").first();
+  if (Number(settings?.auto_chain_verification || 0) !== 1) return 0;
+  const cutoff = new Date(Date.now() - 60000).toISOString();
+  const { results } = await env.DB.prepare("SELECT t.id, t.user_id, t.amount_cents, t.network, t.reference FROM nkg_wallet_transactions t LEFT JOIN nkg_chain_verification_checks c ON c.transaction_id = t.id WHERE t.kind = 'deposit' AND t.sandbox = 0 AND t.status = 'pending_verification' AND (c.last_checked_at IS NULL OR c.last_checked_at < ?) ORDER BY t.created_at ASC LIMIT 3").bind(cutoff).all();
+  let verified = 0;
+  for (const tx of results || []) if (await processDepositOnchainCheck(env, tx)) verified++;
+  return verified;
+}
+async function autoActivateServerOrder(env, orderId, actorId) {
+  if (!actorId) return false;
+  const order = await env.DB.prepare("SELECT o.id, o.user_id, o.account_id, o.server_id, o.status, rt.mode AS purchase_mode FROM nkg_managed_orders o LEFT JOIN nkg_rental_terms rt ON rt.order_id = o.id WHERE o.id = ?").bind(orderId).first();
+  if (!order || order.status !== "pending_admin") return false;
+  const mode = order.purchase_mode === "monthly" ? "monthly" : "purchased";
+  const rate = await env.DB.prepare("SELECT COALESCE(NULLIF(op.hourly_cents,0), NULLIF(mp.hourly_cents,0), NULLIF(r.hourly_cents,0)) AS hourly_cents, COALESCE(op.hourly_units,mp.hourly_units,p.hourly_units) AS hourly_units FROM (SELECT ? AS server_id) s LEFT JOIN nkg_operating_rates r ON r.server_id=s.server_id LEFT JOIN nkg_operating_rate_precision p ON p.server_id=s.server_id LEFT JOIN nkg_mode_operating_rates mp ON mp.server_id=s.server_id AND mp.mode=? LEFT JOIN nkg_server_order_rates op ON op.order_id=?").bind(order.server_id, mode, orderId).first();
+  const wallet = await env.DB.prepare("SELECT balance_cents FROM nkg_server_wallets WHERE order_id = ? AND user_id = ? AND account_id = ?").bind(orderId, order.user_id, order.account_id).first();
+  const hourlyUnits = resolveHourlyRateUnits(rate), minimumCents = Number(rate?.hourly_cents || 0) || (hourlyUnits ? minimumHourlyBalanceCents(hourlyUnits) : 0);
+  if (!hourlyUnits || !minimumCents || Number(wallet?.balance_cents || 0) < minimumCents) return false;
+  const now = new Date().toISOString(), claimId = "order:" + orderId;
+  const results = await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO nkg_admin_reviews (transaction_id, user_id, action, created_at, applied) SELECT ?, ?, 'approve', ?, 0 WHERE EXISTS (SELECT 1 FROM nkg_managed_orders WHERE id = ? AND status = 'pending_admin')").bind(claimId, actorId, now, orderId),
+    env.DB.prepare("UPDATE nkg_managed_orders SET status = 'active' WHERE id = ? AND status = 'pending_admin'").bind(orderId),
+    env.DB.prepare("UPDATE nkg_rental_terms SET next_due_at = ? WHERE order_id = ? AND mode = 'monthly' AND next_due_at IS NULL").bind(new Date(Date.now() + 30 * 86400000).toISOString(), orderId),
+    env.DB.prepare("INSERT OR IGNORE INTO nkg_server_runtime (order_id, user_id, account_id, server_id, state, last_billed_at, total_seconds) SELECT id, user_id, account_id, server_id, 'active', ?, 0 FROM nkg_managed_orders WHERE id = ? AND status = 'active'").bind(now, orderId),
+    env.DB.prepare("UPDATE nkg_wallet_transactions SET status = 'settled' WHERE reference = ? AND kind = 'server_purchase' AND status = 'pending_admin'").bind(orderId),
+    env.DB.prepare("UPDATE nkg_admin_reviews SET applied = 1 WHERE transaction_id = ? AND applied = 0").bind(claimId),
+  ]);
+  return !!results?.[0]?.meta?.changes;
+}
+
 async function billActiveServers(env, visitorId, accountId, nowMs = Date.now()) {
   await ensureModeSettings(env);
   const [yieldRateRows, yieldSplitRows, legacyYieldSplit] = await Promise.all([
@@ -547,7 +623,7 @@ const worker = {
       if (path === "/api/admin/notifications" && method === "GET") {
         const [orders, deposits, withdrawals, pendingKyc, unreadSupport] = await Promise.all([
           env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_managed_orders WHERE status = 'pending_admin'").first(),
-          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_wallet_transactions WHERE kind = 'deposit' AND status = 'pending_verification' AND sandbox = 0").first(),
+          env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_wallet_transactions WHERE kind = 'deposit' AND status IN ('pending_verification','chain_verified') AND sandbox = 0").first(),
           env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_wallet_transactions WHERE kind = 'withdrawal' AND status = 'pending_review' AND sandbox = 0").first(),
           env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_kyc_requests WHERE status = 'pending'").first(),
           env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_support_messages WHERE sender_role = 'user' AND read_by_admin = 0").first(),
@@ -563,7 +639,7 @@ const worker = {
           env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_managed_orders WHERE status = 'pending_admin'").first(),
           env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_managed_orders WHERE status = 'active'").first(),
           env.DB.prepare("SELECT COUNT(*) AS count FROM nkg_managed_orders WHERE status = 'paused'").first(),
-          env.DB.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents),0) AS total_cents FROM nkg_wallet_transactions WHERE kind = 'deposit' AND status = 'pending_verification' AND sandbox = 0").first(),
+          env.DB.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents),0) AS total_cents FROM nkg_wallet_transactions WHERE kind = 'deposit' AND status IN ('pending_verification','chain_verified') AND sandbox = 0").first(),
           env.DB.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents),0) AS total_cents FROM nkg_wallet_transactions WHERE kind = 'withdrawal' AND status = 'pending_review' AND sandbox = 0").first(),
           env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS total FROM nkg_wallet_transactions WHERE kind = 'server_yield' AND status = 'settled'").first(),
           env.DB.prepare("SELECT t.id, t.user_id, t.account_id, a.display_name, a.email, t.kind, t.amount_cents, t.network, t.reference, t.destination, t.status, t.created_at FROM nkg_wallet_transactions t LEFT JOIN nkg_auth_accounts a ON a.account_id = t.account_id WHERE t.kind IN ('deposit','withdrawal') AND t.sandbox = 0 ORDER BY t.created_at DESC LIMIT 8").all(),
@@ -609,13 +685,13 @@ const worker = {
       if (path === "/api/admin/users" && method === "GET") {
         const q = String(url.searchParams.get("q") || "").trim().slice(0, 80);
         const term = "%" + q + "%";
-        const { results } = await env.DB.prepare("SELECT a.account_id AS id, a.user_id, a.email, a.display_name, a.created_at, COALESCE(w.energy_cents, 0) AS energy_cents, COALESCE(w.earnings_cents, 0) AS earnings_cents, (SELECT COUNT(*) FROM nkg_managed_orders o WHERE o.account_id = a.account_id AND o.status IN ('pending_admin','active','paused')) AS server_count FROM nkg_auth_accounts a LEFT JOIN nkg_platform_wallets w ON w.account_id = a.account_id WHERE (? = '' OR a.email LIKE ? OR a.display_name LIKE ?) ORDER BY a.created_at DESC LIMIT 250").bind(q, term, term).all();
+        const { results } = await env.DB.prepare("SELECT a.account_id AS id, a.user_id, a.email, a.display_name, a.created_at, COALESCE(w.energy_cents, 0) AS energy_cents, COALESCE(w.earnings_cents, 0) AS earnings_cents, l.city AS location_city, l.region AS location_region, l.country AS location_country, l.country_code AS location_country_code, (SELECT COUNT(*) FROM nkg_managed_orders o WHERE o.account_id = a.account_id AND o.status IN ('pending_admin','active','paused')) AS server_count FROM nkg_auth_accounts a LEFT JOIN nkg_platform_wallets w ON w.account_id = a.account_id LEFT JOIN nkg_account_locations l ON l.account_id = a.account_id WHERE (? = '' OR a.email LIKE ? OR a.display_name LIKE ?) ORDER BY a.created_at DESC LIMIT 250").bind(q, term, term).all();
         return response(results || []);
       }
       const adminUserMatch = path.match(/^\/api\/admin\/users\/([a-f0-9-]{36})$/i);
       if (adminUserMatch) {
         const accountId = adminUserMatch[1];
-        const target = await env.DB.prepare("SELECT account_id, user_id, email, display_name, created_at FROM nkg_auth_accounts WHERE account_id = ?").bind(accountId).first();
+        const target = await env.DB.prepare("SELECT a.account_id, a.user_id, a.email, a.display_name, a.created_at, l.city AS location_city, l.region AS location_region, l.country AS location_country, l.country_code AS location_country_code, l.updated_at AS location_updated_at FROM nkg_auth_accounts a LEFT JOIN nkg_account_locations l ON l.account_id = a.account_id WHERE a.account_id = ?").bind(accountId).first();
         if (!target) return response({ error: "Utente non trovato." }, 404);
         if (method === "GET") {
           await ensurePlatformWallet(env, target.user_id, target.account_id);
@@ -632,7 +708,7 @@ const worker = {
             env.DB.prepare("SELECT a.account_id, a.display_name, a.email, a.created_at FROM nkg_referrals r JOIN nkg_auth_accounts a ON a.user_id = r.invitee_user_id WHERE r.inviter_user_id = ? ORDER BY r.created_at DESC LIMIT 200").bind(target.user_id).all(),
             env.DB.prepare("SELECT a.account_id, a.display_name, a.email, a.created_at FROM nkg_referrals r2 JOIN nkg_referrals r1 ON r1.invitee_user_id = r2.inviter_user_id JOIN nkg_auth_accounts a ON a.user_id = r2.invitee_user_id WHERE r1.inviter_user_id = ? ORDER BY r2.created_at DESC LIMIT 500").bind(target.user_id).all(),
           ]);
-          return response({ user: { id: target.account_id, userId: target.user_id, email: target.email, displayName: target.display_name, createdAt: target.created_at }, wallet: { energyCents: Number(wallet?.energy_cents || 0), earningsCents: Number(wallet?.earnings_cents || 0), tokenBalance: Number(tokenWallet?.balance_tokens || 0) }, settings: { withdrawalAddress: settings?.withdrawal_address || "", withdrawalNetwork: settings?.withdrawal_network || "BNB" }, inviteCode: inviteCode?.code || "", invitees: { direct: directInvitees?.results || [], secondLevel: secondLevelInvitees?.results || [] }, servers: (servers?.results || []).map(row => ({ ...row, hourlyUsdt: resolveHourlyRateUnits(row) ? formatHourlyRate(resolveHourlyRateUnits(row)) : null })) });
+          return response({ user: { id: target.account_id, userId: target.user_id, email: target.email, displayName: target.display_name, createdAt: target.created_at }, approximateLocation: { city: target.location_city || "", region: target.location_region || "", country: target.location_country || "", countryCode: target.location_country_code || "", updatedAt: target.location_updated_at || null }, wallet: { energyCents: Number(wallet?.energy_cents || 0), earningsCents: Number(wallet?.earnings_cents || 0), tokenBalance: Number(tokenWallet?.balance_tokens || 0) }, settings: { withdrawalAddress: settings?.withdrawal_address || "", withdrawalNetwork: settings?.withdrawal_network || "BNB" }, inviteCode: inviteCode?.code || "", invitees: { direct: directInvitees?.results || [], secondLevel: secondLevelInvitees?.results || [] }, servers: (servers?.results || []).map(row => ({ ...row, hourlyUsdt: resolveHourlyRateUnits(row) ? formatHourlyRate(resolveHourlyRateUnits(row)) : null })) });
         }
         if (method === "PATCH") {
           let body;
@@ -686,6 +762,8 @@ const worker = {
             env.DB.prepare("DELETE FROM nkg_managed_orders WHERE account_id = ?").bind(accountId),
             env.DB.prepare("DELETE FROM nkg_account_servers WHERE account_id = ?").bind(accountId),
             env.DB.prepare("DELETE FROM nkg_test_yield_state WHERE account_id = ?").bind(accountId),
+            env.DB.prepare("DELETE FROM nkg_chain_verification_checks WHERE user_id = ?").bind(target.user_id),
+            env.DB.prepare("DELETE FROM nkg_account_locations WHERE account_id = ? AND user_id = ?").bind(accountId, target.user_id),
             env.DB.prepare("DELETE FROM nkg_wallet_transactions WHERE account_id = ?").bind(accountId),
             env.DB.prepare("DELETE FROM nkg_token_transactions WHERE account_id = ?").bind(accountId),
             env.DB.prepare("DELETE FROM nkg_daily_checkins WHERE account_id = ?").bind(accountId),
@@ -723,7 +801,15 @@ const worker = {
           statements.push(env.DB.prepare("UPDATE nkg_managed_orders SET status = 'paused' WHERE id = ? AND status = 'active'").bind(orderId));
         }
         await env.DB.batch(statements);
-        return response({ ok: true, balanceCents });
+        let autoActivated = false;
+        if (order.status === "pending_admin") {
+          const automation = await env.DB.prepare("SELECT auto_server_activation, updated_by FROM nkg_admin_automations WHERE setting_id = 'global'").first();
+          if (Number(automation?.auto_server_activation || 0) === 1) {
+            await ensureModeSettings(env);
+            autoActivated = await autoActivateServerOrder(env, orderId, automation.updated_by);
+          }
+        }
+        return response({ ok: true, balanceCents, autoActivated });
       }
 
       if (path === "/api/admin/kyc" && method === "GET") {
@@ -759,9 +845,31 @@ const worker = {
         if (!result?.[0]?.meta?.changes) return response({ error: "Richiesta non trovata o già revisionata." }, 409);
         return response({ ok: true, status });
       }
+      if (path === "/api/admin/automation" && (method === "GET" || method === "POST")) {
+        await env.DB.prepare("INSERT OR IGNORE INTO nkg_admin_automations (setting_id, auto_server_activation, auto_chain_verification, updated_by, updated_at) VALUES ('global', 0, 0, '', ?)").bind(new Date().toISOString()).run();
+        if (method === "POST") {
+          let body;
+          try { body = await request.json(); } catch { return response({ error: "Impostazioni non valide." }, 400); }
+          const current = await env.DB.prepare("SELECT auto_server_activation, auto_chain_verification FROM nkg_admin_automations WHERE setting_id = 'global'").first();
+          const serverOn = typeof body.autoServerActivation === "boolean" ? body.autoServerActivation : Number(current?.auto_server_activation || 0) === 1;
+          const chainOn = typeof body.autoChainVerification === "boolean" ? body.autoChainVerification : Number(current?.auto_chain_verification || 0) === 1;
+          const now = new Date().toISOString();
+          await env.DB.prepare("UPDATE nkg_admin_automations SET auto_server_activation = ?, auto_chain_verification = ?, updated_by = ?, updated_at = ? WHERE setting_id = 'global'").bind(serverOn ? 1 : 0, chainOn ? 1 : 0, visitorId, now).run();
+          let activated = 0;
+          if (serverOn) {
+            await ensureModeSettings(env);
+            const { results } = await env.DB.prepare("SELECT id FROM nkg_managed_orders WHERE status = 'pending_admin' AND sandbox = 0 ORDER BY created_at ASC LIMIT 8").all();
+            for (const row of results || []) if (await autoActivateServerOrder(env, row.id, visitorId)) activated++;
+          }
+          return response({ autoServerActivation: serverOn, autoChainVerification: chainOn, activated });
+        }
+        const row = await env.DB.prepare("SELECT auto_server_activation, auto_chain_verification, updated_at FROM nkg_admin_automations WHERE setting_id = 'global'").first();
+        return response({ autoServerActivation: Number(row?.auto_server_activation || 0) === 1, autoChainVerification: Number(row?.auto_chain_verification || 0) === 1, updatedAt: row?.updated_at || null });
+      }
       if (path === "/api/admin/requests" && method === "GET") {
         const kind = url.searchParams.get("kind");
         if (!["deposit", "withdrawal"].includes(kind)) return response({ error: "Tipo di richiesta non valido." }, 400);
+        if (kind === "deposit") await verifyPendingDeposits(env);
         const { results } = await env.DB.prepare("SELECT t.id, t.user_id, t.account_id, a.email, a.display_name, t.kind, t.amount_cents, t.network, t.reference, t.destination, t.status, t.created_at FROM nkg_wallet_transactions t LEFT JOIN nkg_auth_accounts a ON a.account_id = t.account_id WHERE t.kind = ? AND t.sandbox = 0 ORDER BY t.created_at DESC LIMIT 100").bind(kind).all();
         return response(results || []);
       }
@@ -776,8 +884,8 @@ const worker = {
         const { results } = await env.DB.prepare("SELECT id, user_id, account_id, kind, status FROM nkg_wallet_transactions WHERE id = ? AND kind IN ('deposit','withdrawal')").bind(transactionId).all();
         const tx = results?.[0];
         if (!tx) return response({ error: "Richiesta non trovata." }, 404);
-        const expected = tx.kind === "deposit" ? "pending_verification" : "pending_review";
-        if (tx.status !== expected) return response({ error: "La richiesta è già stata revisionata." }, 409);
+        const expected = tx.kind === "deposit" ? tx.status : "pending_review";
+        if ((tx.kind === "deposit" && !["pending_verification", "chain_verified"].includes(tx.status)) || (tx.kind === "withdrawal" && tx.status !== "pending_review")) return response({ error: "La richiesta è già stata revisionata." }, 409);
         await ensurePlatformWallet(env, tx.user_id, tx.account_id);
         const nextStatus = action === "approve" ? "approved" : "rejected";
         const result = await env.DB.batch([
@@ -1283,7 +1391,24 @@ const worker = {
       }
       return response({ ok: true, status: "pending", created_at: now });
     }
-    if (path === "/api/me" && method === "GET") return response(await accountView(env, account));
+    if (path === "/api/me" && method === "GET") {
+      const cf = request.cf || {};
+      const city = String(cf.city || "").trim().slice(0, 80), region = String(cf.region || "").trim().slice(0, 80);
+      const country = String(cf.country || "").trim().slice(0, 80), countryCodeRaw = String(request.headers.get("cf-ipcountry") || "").trim().toUpperCase();
+      const countryCode = /^[A-Z]{2}$/.test(countryCodeRaw) ? countryCodeRaw : "";
+      if (city || region || country || countryCode) await env.DB.prepare("INSERT INTO nkg_account_locations (account_id, user_id, city, region, country, country_code, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET city = CASE WHEN excluded.city != '' THEN excluded.city ELSE nkg_account_locations.city END, region = CASE WHEN excluded.region != '' THEN excluded.region ELSE nkg_account_locations.region END, country = CASE WHEN excluded.country != '' THEN excluded.country ELSE nkg_account_locations.country END, country_code = CASE WHEN excluded.country_code != '' THEN excluded.country_code ELSE nkg_account_locations.country_code END, updated_at = excluded.updated_at").bind(account.account_id, account.user_id, city, region, country, countryCode, new Date().toISOString()).run();
+      return response(await accountView(env, account));
+    }
+    if (path === "/api/me/location" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return response({ error: "Località non valida." }, 400); }
+      const city = String(body.city || "").trim().slice(0, 80), region = String(body.region || "").trim().slice(0, 80), country = String(body.country || "").trim().slice(0, 80);
+      const code = String(body.countryCode || "").trim().toUpperCase(), countryCode = /^[A-Z]{2}$/.test(code) ? code : "";
+      if (!city && !region && !country && !countryCode) return response({ error: "Località non disponibile." }, 400);
+      const now = new Date().toISOString();
+      await env.DB.prepare("INSERT INTO nkg_account_locations (account_id, user_id, city, region, country, country_code, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET city = CASE WHEN excluded.city != '' THEN excluded.city ELSE nkg_account_locations.city END, region = CASE WHEN excluded.region != '' THEN excluded.region ELSE nkg_account_locations.region END, country = CASE WHEN excluded.country != '' THEN excluded.country ELSE nkg_account_locations.country END, country_code = CASE WHEN excluded.country_code != '' THEN excluded.country_code ELSE nkg_account_locations.country_code END, updated_at = excluded.updated_at").bind(account.account_id, account.user_id, city, region, country, countryCode, now).run();
+      return response({ ok: true, approximate: true });
+    }
     if (path === "/api/support/messages" && method === "GET") {
       const { results } = await env.DB.prepare("SELECT id, sender_role, message, created_at FROM nkg_support_messages WHERE user_id = ? AND account_id = ? ORDER BY created_at DESC, id DESC LIMIT 100").bind(account.user_id, account.account_id).all();
       await env.DB.prepare("UPDATE nkg_support_messages SET read_by_user = 1 WHERE user_id = ? AND account_id = ? AND sender_role = 'admin' AND read_by_user = 0").bind(account.user_id, account.account_id).run();
@@ -1497,18 +1622,20 @@ const worker = {
       try { body = await request.json(); } catch { return response({ error: "Richiesta non valida." }, 400); }
       const amountCents = Math.round(Number(body.amount) * 100);
       const network = String(body.network || "").toUpperCase();
-      const reference = String(body.txHash || "").trim();
+      const reference = String(body.txHash || "").trim().replace(/^0x/i, "").toLowerCase();
       if (!Number.isSafeInteger(amountCents) || amountCents < 2000 || amountCents > 100000000) return response({ error: "Il deposito minimo è 20 USDT; il massimo è 1.000.000 USDT." }, 400);
       if (!["BNB", "TRC20"].includes(network)) return response({ error: "Seleziona BNB Chain o TRC20." }, 400);
       const configuredAddress = await env.DB.prepare("SELECT address FROM nkg_wallet_deposit_addresses WHERE network = ?").bind(network).first();
       if (!configuredAddress?.address) return response({ error: "Ricarica USDT non ancora configurata su questa rete. Contatta l’amministrazione." }, 503);
       if (!/^(0x)?[0-9a-f]{64}$/i.test(reference)) return response({ error: "Inserisci un hash di transazione valido (64 caratteri esadecimali)." }, 400);
-      const duplicate = await env.DB.prepare("SELECT id FROM nkg_wallet_transactions WHERE network = ? AND reference = ? LIMIT 1").bind(network, reference).first();
+      const duplicate = await env.DB.prepare("SELECT id FROM nkg_wallet_transactions WHERE network = ? AND (reference = ? OR lower(reference) = ? OR lower(reference) = ?) LIMIT 1").bind(network, reference, reference, "0x" + reference).first();
       if (duplicate) return response({ error: "Questa transazione è già stata inviata per la verifica." }, 409);
       const txId = crypto.randomUUID(), now = new Date().toISOString();
       await ensurePlatformWallet(env, visitorId, account.account_id, now);
       await env.DB.prepare("INSERT INTO nkg_wallet_transactions (id, user_id, account_id, kind, amount_cents, network, reference, status, sandbox, created_at) VALUES (?, ?, ?, 'deposit', ?, ?, ?, 'pending_verification', 0, ?)").bind(txId, visitorId, account.account_id, amountCents, network, reference, now).run();
-      return response({ ok: true, status: "pending_verification", credited: false, message: "Richiesta registrata. Il saldo non cambia finché un amministratore non verifica la transazione." }, 202);
+      const automation = await env.DB.prepare("SELECT auto_chain_verification FROM nkg_admin_automations WHERE setting_id = 'global'").first();
+      const verifiedOnchain = Number(automation?.auto_chain_verification || 0) === 1 ? await processDepositOnchainCheck(env, { id: txId, user_id: visitorId, amount_cents: amountCents, network, reference }) : false;
+      return response({ ok: true, status: verifiedOnchain ? "chain_verified" : "pending_verification", verifiedOnchain, credited: false, message: verifiedOnchain ? "Transazione confermata on-chain. Un amministratore deve ancora approvare l’accredito." : "Richiesta registrata. Il saldo resta invariato fino alla verifica on-chain e all’approvazione amministrativa." }, 202);
     }
 
     if (path === "/api/wallet/recharge-from-earnings" && method === "POST") {
@@ -1579,7 +1706,9 @@ const worker = {
         env.DB.prepare("INSERT INTO nkg_rental_terms (order_id, mode, monthly_cents, next_due_at) SELECT id, ?, ?, NULL FROM nkg_managed_orders WHERE id = ?").bind(mode, monthlyCents, orderId),
       ]);
       if (!result?.[0]?.meta?.changes) return response({ error: "Saldo operativo USDT insufficiente. Ricarica il wallet e attendi la verifica." }, 409);
-      return response({ ok: true, status: "pending_admin", mode, message: mode === "monthly" ? "Noleggio mensile registrato: il primo mese è stato addebitato." : "Acquisto permanente registrato con ricarica energia inclusa. L’amministrazione verificherà l’ordine." }, 201);
+      const automation = await env.DB.prepare("SELECT auto_server_activation, updated_by FROM nkg_admin_automations WHERE setting_id = 'global'").first();
+      const autoActivated = Number(automation?.auto_server_activation || 0) === 1 ? await autoActivateServerOrder(env, orderId, automation.updated_by) : false;
+      return response({ ok: true, status: autoActivated ? "active" : "pending_admin", mode, message: autoActivated ? "Server attivato automaticamente: il saldo operativo copre almeno un’ora." : mode === "monthly" ? "Noleggio mensile registrato: il primo mese è stato addebitato; l’attivazione è in attesa." : "Acquisto permanente registrato con ricarica energia inclusa. L’amministrazione verificherà l’ordine." }, 201);
     }
 
     if (path === "/api/servers" && method === "GET") {
