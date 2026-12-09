@@ -1558,9 +1558,9 @@ const worker = {
       if (!node) return response({ error: "Server non trovato nel catalogo." }, 404);
       await env.DB.prepare("CREATE TABLE IF NOT EXISTS nkg_catalog_availability (server_id TEXT PRIMARY KEY, available INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)").run();
       const availability = await env.DB.prepare("SELECT available FROM nkg_catalog_availability WHERE server_id = ?").bind(node.id).first();
-      if (availability && Number(availability.available) !== 1) return response({ error: "Questo server non è attualmente disponibile per acquisto o noleggio." }, 409);
-      const mode = body.mode === "monthly" ? "monthly" : body.mode === "permanent" || body.mode == null ? "permanent" : null;
-      if (!mode) return response({ error: "Modalità di acquisto non valida." }, 400);
+      if (availability && Number(availability.available) !== 1) return response({ error: "Questo server non è attualmente disponibile per l'acquisto." }, 409);
+      if (body.mode != null && body.mode !== "permanent") return response({ error: "È disponibile solo l'acquisto permanente." }, 400);
+      const mode = "permanent";
       await ensureModeSettings(env);
       const configured = await env.DB.prepare("SELECT mode,price_cents FROM nkg_mode_catalog_prices WHERE server_id=? AND mode IN ('purchased','monthly')").bind(node.id).all();
       const configuredPrices=new Map((configured?.results||[]).map(row=>[row.mode,Number(row.price_cents)]));
@@ -1583,7 +1583,7 @@ const worker = {
 
     if (path === "/api/servers" && method === "GET") {
       await ensureModeSettings(env);
-      const mode=url.searchParams.get("mode")==="monthly"?"monthly":"purchased";
+      const mode="purchased";
       await env.DB.prepare("CREATE TABLE IF NOT EXISTS nkg_catalog_availability (server_id TEXT PRIMARY KEY, available INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)").run();
       const [saved,yieldRows,splitRows,rateRows,priceRows,availabilityRows]=await Promise.all([
         env.DB.prepare("SELECT server_id,MAX(created_at) AS created_at FROM nkg_managed_orders WHERE account_id=? AND sandbox=0 AND status!='rejected' GROUP BY server_id ORDER BY created_at DESC LIMIT 50").bind(account.account_id).all(),
